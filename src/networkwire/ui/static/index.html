@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>NetworkWire Patchbay</title>
+  <style>
+    :root { --bg:#0f1419; --fg:#e7ecf1; --muted:#8b9aab; --accent:#3d9cf0; --line:#243041; }
+    * { box-sizing: border-box; }
+    body { margin:0; font:14px/1.45 "IBM Plex Sans", system-ui, sans-serif; background:var(--bg); color:var(--fg); }
+    header { padding:1.25rem 1.5rem; border-bottom:1px solid var(--line); display:flex; gap:1rem; align-items:baseline; }
+    header h1 { font:600 1.25rem/1 "IBM Plex Sans", sans-serif; margin:0; letter-spacing:.02em; }
+    header span { color:var(--muted); }
+    main { display:grid; grid-template-columns:1fr 1fr; gap:1rem; padding:1rem 1.5rem 2rem; }
+    section { border:1px solid var(--line); padding:1rem; min-height:14rem; }
+    h2 { margin:0 0 .75rem; font-size:.85rem; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); }
+    .peer { margin-bottom:.75rem; padding-bottom:.75rem; border-bottom:1px solid var(--line); }
+    .peer strong { display:block; font-family:ui-monospace,monospace; font-size:12px; word-break:break-all; }
+    .port { margin:.25rem 0; padding:.35rem .5rem; background:#182230; font-family:ui-monospace,monospace; font-size:12px; }
+    form { display:grid; gap:.5rem; }
+    input, button { font:inherit; padding:.45rem .6rem; border:1px solid var(--line); background:#182230; color:var(--fg); }
+    button { background:var(--accent); border-color:transparent; color:#041018; font-weight:600; cursor:pointer; }
+    #status { color:var(--muted); font-size:12px; }
+    @media (max-width:800px) { main { grid-template-columns:1fr; } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>NetworkWire</h1>
+    <span>live patchbay</span>
+    <span id="status">connecting…</span>
+  </header>
+  <main>
+    <section>
+      <h2>Peers &amp; ports</h2>
+      <div id="peers"></div>
+    </section>
+    <section>
+      <h2>Create link</h2>
+      <form id="link-form">
+        <input name="target" placeholder="peer_id:port_id" required />
+        <input name="local" value="tcp:127.0.0.1:0" />
+        <button type="submit">Link</button>
+      </form>
+      <h2 style="margin-top:1.5rem">Active links</h2>
+      <div id="links"></div>
+    </section>
+  </main>
+  <script>
+    async function api(path, opts) {
+      const r = await fetch(path, opts);
+      return r.json();
+    }
+    function render(data) {
+      document.getElementById('status').textContent =
+        (data.peer_id || '?') + ' · mode ' + (data.connect_mode || '?');
+      const peers = data.peers || [];
+      document.getElementById('peers').innerHTML = peers.map(p => `
+        <div class="peer">
+          <strong>${p.node_name || ''} ${p.peer_id}</strong>
+          ${(p.ports||[]).map(port =>
+            `<div class="port">${port.port_id} · ${port.driver||''} · ${port.media_type||''}</div>`
+          ).join('') || '<div class="port">(no ports)</div>'}
+        </div>`).join('') || '<div class="port">No peers yet</div>';
+      document.getElementById('links').innerHTML = (data.links||[]).map(l =>
+        `<div class="port">${l.link_id} → ${l.remote_peer}:${l.remote_port} @ ${l.local_endpoint}</div>`
+      ).join('') || '<div class="port">No links</div>';
+    }
+    async function refresh() {
+      try { render(await api('/api/topology')); }
+      catch (e) { document.getElementById('status').textContent = 'offline'; }
+    }
+    document.getElementById('link-form').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const fd = new FormData(ev.target);
+      await api('/api/link', {
+        method: 'POST',
+        headers: {'content-type':'application/json'},
+        body: JSON.stringify({ target: fd.get('target'), local: fd.get('local') })
+      });
+      refresh();
+    });
+    refresh();
+    setInterval(refresh, 1500);
+  </script>
+</body>
+</html>

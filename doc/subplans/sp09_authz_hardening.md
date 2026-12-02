@@ -1,6 +1,6 @@
 # SP9 — AuthZ Hardening
 
-**Status:** todo (minimum overlaps SP1)  
+**Status:** done
 **Depends on:** SP1
 
 ## Problem

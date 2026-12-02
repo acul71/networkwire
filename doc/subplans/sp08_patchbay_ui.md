@@ -1,6 +1,6 @@
 # SP8 — Visual Patchbay UI
 
-**Status:** deferred  
+**Status:** done
 **Depends on:** SP2, preferably SP3
 
 ## Problem

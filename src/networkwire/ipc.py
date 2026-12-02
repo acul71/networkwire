@@ -49,17 +49,28 @@ async def handle_request(node: WireNode, req: dict[str, Any]) -> dict[str, Any]:
             result = {"peers": node.list_peers()}
         elif method == "list_ports":
             result = {"ports": [p.to_dict() for p in node.ports.list_ports()]}
+        elif method == "find_ports":
+            result = {
+                "ports": node.find_ports(
+                    media_type=params.get("media_type"),
+                    tag=params.get("tag"),
+                    direction=params.get("direction"),
+                    name=params.get("name"),
+                    include_local=bool(params.get("include_local", True)),
+                )
+            }
         elif method == "expose":
+            media = params.get("media_type")
             port = await node.expose(
                 str(params["name"]),
                 driver=str(params.get("driver") or "tcp-out"),
                 target=str(params["target"]),
-                media_type=str(params.get("media_type") or "tcp/stream"),
+                media_type=(str(media) if media else None),
                 tags=list(params.get("tags") or []),
             )
             result = port.to_dict()
         elif method == "unexpose":
-            ok = node.ports.remove(str(params["name"]))
+            ok = await node.unexpose(str(params["name"]))
             result = {"removed": ok}
         elif method == "dial":
             result = await node.dial_multiaddr(str(params["multiaddr"]))
@@ -83,6 +94,31 @@ async def handle_request(node: WireNode, req: dict[str, Any]) -> dict[str, Any]:
         elif method == "allowlist_add":
             node.allowlist.add(str(params["peer_id"]))
             result = {"allowlist": node.allowlist.as_list()}
+        elif method == "acl_set":
+            result = node.acl_set(
+                str(params["port_id"]), list(params.get("peers") or [])
+            )
+        elif method == "audit":
+            result = {"entries": node.audit.recent(int(params.get("n") or 50))}
+        elif method == "tap":
+            result = await node.insert_filter(
+                str(params["link_id"]),
+                str(params.get("filter") or "tap"),
+                path=params.get("path"),
+                bytes_per_sec=float(params.get("bytes_per_sec") or 0),
+                drop_rate=float(params.get("drop_rate") or 0),
+                delay_ms=float(params.get("delay_ms") or 0),
+            )
+        elif method == "clear_filters":
+            result = {"cleared": await node.clear_filters(str(params["link_id"]))}
+        elif method == "scene_save":
+            result = node.scene_save(str(params["name"]))
+        elif method == "scene_load":
+            result = await node.scene_load(str(params["name"]))
+        elif method == "scene_list":
+            result = {"scenes": node.scenes.list_scenes()}
+        elif method == "scene_delete":
+            result = {"deleted": node.scenes.delete(str(params["name"]))}
         else:
             raise ValueError(f"unknown method: {method}")
         return {"id": req_id, "ok": True, "result": result}

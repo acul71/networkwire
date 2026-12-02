@@ -1,8 +1,15 @@
-"""Local port registry (tcp-out exposures for MVP)."""
+"""Local port registry (tcp / udp / tun drivers)."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+
+SUPPORTED_OUT = {"tcp-out", "udp-out", "tun-out"}
+MEDIA_FOR_DRIVER = {
+    "tcp-out": "tcp/stream",
+    "udp-out": "udp/datagram",
+    "tun-out": "ip/tun",
+}
 
 
 @dataclass
@@ -35,17 +42,18 @@ class PortRegistry:
         *,
         driver: str = "tcp-out",
         target: str,
-        media_type: str = "tcp/stream",
+        media_type: str | None = None,
         tags: list[str] | None = None,
     ) -> ExposedPort:
-        if driver != "tcp-out":
+        if driver not in SUPPORTED_OUT:
             raise ValueError(f"unsupported driver for expose: {driver}")
+        media = media_type or MEDIA_FOR_DRIVER.get(driver, "tcp/stream")
         port = ExposedPort(
             port_id=port_id,
             driver=driver,
             direction="out",
             target=target,
-            media_type=media_type,
+            media_type=media,
             tags=list(tags or []),
         )
         self._ports[port_id] = port

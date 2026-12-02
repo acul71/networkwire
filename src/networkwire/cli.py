@@ -78,6 +78,33 @@ def list_ports_cmd(
     _out(_run(ctx.obj["ipc"], "list_ports"), as_json)
 
 
+@app.command("find-ports")
+def find_ports_cmd(
+    ctx: typer.Context,
+    name: str | None = typer.Option(None, "--name"),
+    media: str | None = typer.Option(None, "--media"),
+    tag: str | None = typer.Option(None, "--tag"),
+    direction: str | None = typer.Option(None, "--direction"),
+    include_local: bool = typer.Option(True, "--include-local/--remote-only"),
+    as_json: bool = typer.Option(True, "--json/--no-json"),
+) -> None:
+    """Search local + GossipSub-advertised ports."""
+    _out(
+        _run(
+            ctx.obj["ipc"],
+            "find_ports",
+            {
+                "name": name,
+                "media_type": media,
+                "tag": tag,
+                "direction": direction,
+                "include_local": include_local,
+            },
+        ),
+        as_json,
+    )
+
+
 @app.command("expose")
 def expose_cmd(
     ctx: typer.Context,
@@ -85,6 +112,7 @@ def expose_cmd(
     driver: str = typer.Option("tcp-out", "--driver"),
     target: str = typer.Option(..., "--target", help="Local host:port"),
     media: str = typer.Option("tcp/stream", "--media"),
+    tag: list[str] = typer.Option([], "--tag", help="Repeatable port tag"),
     as_json: bool = typer.Option(True, "--json/--no-json"),
 ) -> None:
     """Expose a local TCP service as a named OUT port."""
@@ -97,6 +125,7 @@ def expose_cmd(
                 "driver": driver,
                 "target": target,
                 "media_type": media,
+                "tags": list(tag),
             },
         ),
         as_json,
@@ -152,6 +181,88 @@ def links_cmd(
 ) -> None:
     """List active local links."""
     _out(_run(ctx.obj["ipc"], "links"), as_json)
+
+
+@app.command("tap")
+def tap_cmd(
+    ctx: typer.Context,
+    link_id: str = typer.Argument(...),
+    filter_type: str = typer.Option("tap", "--filter"),
+    path: str | None = typer.Option(None, "--path"),
+    bytes_per_sec: float = typer.Option(0, "--bytes-per-sec"),
+    drop_rate: float = typer.Option(0, "--drop-rate"),
+    delay_ms: float = typer.Option(0, "--delay-ms"),
+    as_json: bool = typer.Option(True, "--json/--no-json"),
+) -> None:
+    """Insert an inline filter on an active link (SP7)."""
+    _out(
+        _run(
+            ctx.obj["ipc"],
+            "tap",
+            {
+                "link_id": link_id,
+                "filter": filter_type,
+                "path": path,
+                "bytes_per_sec": bytes_per_sec,
+                "drop_rate": drop_rate,
+                "delay_ms": delay_ms,
+            },
+        ),
+        as_json,
+    )
+
+
+@app.command("acl-set")
+def acl_set_cmd(
+    ctx: typer.Context,
+    port_id: str = typer.Argument(...),
+    peer: list[str] = typer.Option(..., "--peer"),
+    as_json: bool = typer.Option(True, "--json/--no-json"),
+) -> None:
+    """Restrict which peers may dial a local exposed port (SP9)."""
+    _out(
+        _run(ctx.obj["ipc"], "acl_set", {"port_id": port_id, "peers": list(peer)}),
+        as_json,
+    )
+
+
+@app.command("audit")
+def audit_cmd(
+    ctx: typer.Context,
+    n: int = typer.Option(50, "--n"),
+    as_json: bool = typer.Option(True, "--json/--no-json"),
+) -> None:
+    """Show recent audit log entries (SP9)."""
+    _out(_run(ctx.obj["ipc"], "audit", {"n": n}), as_json)
+
+
+@app.command("scene-save")
+def scene_save_cmd(
+    ctx: typer.Context,
+    name: str = typer.Argument(...),
+    as_json: bool = typer.Option(True, "--json/--no-json"),
+) -> None:
+    """Save current exposes/links as a named scene (SP3)."""
+    _out(_run(ctx.obj["ipc"], "scene_save", {"name": name}), as_json)
+
+
+@app.command("scene-load")
+def scene_load_cmd(
+    ctx: typer.Context,
+    name: str = typer.Argument(...),
+    as_json: bool = typer.Option(True, "--json/--no-json"),
+) -> None:
+    """Load a scene (re-expose / re-link) (SP3)."""
+    _out(_run(ctx.obj["ipc"], "scene_load", {"name": name}), as_json)
+
+
+@app.command("scene-list")
+def scene_list_cmd(
+    ctx: typer.Context,
+    as_json: bool = typer.Option(True, "--json/--no-json"),
+) -> None:
+    """List saved scenes (SP3)."""
+    _out(_run(ctx.obj["ipc"], "scene_list"), as_json)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 # SP6 — Python SDK (`WireNode`)
 
-**Status:** todo  
+**Status:** done
 **Depends on:** SP1 proven
 
 ## Problem

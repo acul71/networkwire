@@ -1,6 +1,6 @@
 # SP7 — Inline Filters (“DSP”)
 
-**Status:** todo  
+**Status:** done
 **Depends on:** SP1
 
 ## Problem

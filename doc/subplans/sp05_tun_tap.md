@@ -1,6 +1,6 @@
 # SP5 — TUN/TAP
 
-**Status:** deferred  
+**Status:** done
 **Depends on:** SP1, SP2, SP9
 
 ## Problem

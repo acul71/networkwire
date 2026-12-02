@@ -1,4 +1,4 @@
-"""Core NetworkWire node: expose, link, data-plane splice."""
+"""Core NetworkWire node: expose, link, topology, connect ladder."""
 
 from __future__ import annotations
 
@@ -16,8 +16,29 @@ from libp2p.discovery.events.peerDiscovery import peerDiscovery
 from libp2p.network.stream.net_stream import INetStream
 from libp2p.peer.id import ID
 from libp2p.peer.peerinfo import PeerInfo, info_from_p2p_addr
+from libp2p.pubsub.gossipsub import PROTOCOL_ID as GOSSIPSUB_PROTOCOL_ID
+from libp2p.pubsub.gossipsub import GossipSub
+from libp2p.pubsub.pubsub import Pubsub
+from libp2p.relay.circuit_v2.config import RelayConfig, RelayRole
+from libp2p.relay.circuit_v2.dcutr import DCUtRProtocol
+from libp2p.relay.circuit_v2.discovery import RelayDiscovery
+from libp2p.relay.circuit_v2.protocol import (
+    PROTOCOL_ID as HOP_PROTOCOL_ID,
+)
+from libp2p.relay.circuit_v2.protocol import (
+    STOP_PROTOCOL_ID,
+    CircuitV2Protocol,
+)
+from libp2p.relay.circuit_v2.resources import RelayLimits
+from libp2p.relay.circuit_v2.transport import CircuitV2Transport
+from libp2p.tools.anyio_service import background_trio_service
 
 from networkwire.allowlist import Allowlist
+from networkwire.authz import AuditLog, PortACL, sign_descriptor
+from networkwire.connect import AutoConnectTimers, ConnectMode, ResolvedConnect
+from networkwire.drivers import tun as tun_driver
+from networkwire.drivers import udp as udp_driver
+from networkwire.filters import FilterChain, build_filter
 from networkwire.ports import ExposedPort, PortRegistry
 from networkwire.protocols.data import (
     DATA_PROTOCOL,
@@ -26,9 +47,24 @@ from networkwire.protocols.data import (
     send_link_request,
     send_link_response,
 )
+from networkwire.scenes import Scene, SceneStore
 from networkwire.splice import splice
+from networkwire.topology import (
+    TOPOLOGY_TOPIC,
+    build_descriptor,
+    decode_descriptor,
+    encode_descriptor,
+)
 
 logger = logging.getLogger("networkwire.node")
+
+
+class _NullAsyncCM:
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *args):
+        return False
 
 
 def _parse_host_port(target: str) -> tuple[str, int]:
@@ -75,6 +111,18 @@ class NodeConfig:
     enable_mdns: bool = True
     allowlist: set[str] = field(default_factory=set)
     node_name: str = "networkwire"
+    connect_mode: ConnectMode = ConnectMode.LAN
+    relay_addrs: list[str] = field(default_factory=list)
+    enable_dcutr: bool = True
+    reserve_relay: bool = False
+    dial_via_relay: bool = False
+    topology_interval_secs: float = 10.0
+    auto_timers: AutoConnectTimers = field(default_factory=AutoConnectTimers)
+    audit_path: Path | None = None
+    scenes_dir: Path = field(
+        default_factory=lambda: Path.home() / ".config" / "networkwire" / "scenes"
+    )
+    sign_topology: bool = True
 
 
 class WireNode:
@@ -86,7 +134,26 @@ class WireNode:
         self._nursery: trio.Nursery | None = None
         self._links: dict[str, ActiveLink] = {}
         self._known_peers: dict[str, list[str]] = {}
+        self._remote_topology: dict[str, dict[str, Any]] = {}
+        self._pubsub: Pubsub | None = None
+        self._gossipsub: GossipSub | None = None
         self._ready = trio.Event()
+        self._resolved = ResolvedConnect.resolve(
+            config.connect_mode,
+            config.enable_mdns,
+            config.enable_dcutr,
+            reserve_relay=config.reserve_relay,
+            dial_via_relay=config.dial_via_relay,
+            has_relays=bool(config.relay_addrs),
+            timers=config.auto_timers,
+        )
+        self._dial_via_relay = self._resolved.dial_via_relay
+        self._auto_relay_escalated: set[str] = set()
+        self._circuit_transport: CircuitV2Transport | None = None
+        self.port_acl = PortACL()
+        self.audit = AuditLog(config.audit_path)
+        self.scenes = SceneStore(config.scenes_dir)
+        self._link_filters: dict[str, FilterChain] = {}
 
     @property
     def peer_id(self) -> str:
@@ -110,6 +177,110 @@ class WireNode:
             if a not in cur:
                 cur.append(a)
 
+    def _is_connected(self, peer: str) -> bool:
+        assert self._host is not None
+        try:
+            return bool(self._host.get_network().connections.get(self._pid(peer)))
+        except Exception:  # noqa: BLE001
+            return False
+
+    async def _ensure_connected(self, peer: str, via_relay: bool) -> None:
+        assert self._host is not None
+        if self._is_connected(peer):
+            return
+        if via_relay:
+            if not self.config.relay_addrs:
+                raise RuntimeError("dial_via_relay set but no relays configured")
+            if self._circuit_transport is None:
+                raise RuntimeError("circuit transport not initialized")
+            relay = multiaddr.Multiaddr(self.config.relay_addrs[0])
+            relay_str = str(relay).replace("/ip4/0.0.0.0/", "/ip4/127.0.0.1/")
+            circuit = multiaddr.Multiaddr(f"{relay_str}/p2p-circuit/p2p/{peer}")
+            logger.info("dialing peer via circuit transport circuit=%s", circuit)
+            # host.connect() strips /p2p-circuit addrs; dial transport directly
+            # then upgrade_outbound_connection registers the swarm conn.
+            await self._circuit_transport.dial(circuit)
+            self._remember_peer(peer, [str(circuit)])
+            return
+        # Prefer known multiaddrs
+        for addr in self._known_peers.get(peer, []):
+            try:
+                await self._host.connect(info_from_p2p_addr(multiaddr.Multiaddr(addr)))
+                return
+            except Exception as err:  # noqa: BLE001
+                logger.debug("direct dial failed addr=%s err=%s", addr, err)
+        # Topology listen addrs
+        topo = self._remote_topology.get(peer) or {}
+        for addr in topo.get("listen_addrs") or []:
+            try:
+                full = addr if "/p2p/" in addr else f"{addr}/p2p/{peer}"
+                await self._host.connect(info_from_p2p_addr(multiaddr.Multiaddr(full)))
+                self._remember_peer(peer, [full])
+                return
+            except Exception as err:  # noqa: BLE001
+                logger.debug("topo dial failed addr=%s err=%s", addr, err)
+        raise RuntimeError(f"no usable address to dial peer {peer}")
+
+    async def _publish_topology(self) -> None:
+        if self._pubsub is None or self._host is None:
+            return
+        desc = build_descriptor(
+            peer_id=self.peer_id,
+            node_name=self.config.node_name,
+            listen_addrs=self.listen_addrs(),
+            ports=[p.to_dict() for p in self.ports.list_ports()],
+            active_links=[lnk.to_dict() for lnk in self.list_links()],
+        )
+        if self.config.sign_topology and self._host is not None:
+            try:
+                desc = sign_descriptor(desc, self._host.get_private_key())
+            except Exception as err:  # noqa: BLE001
+                logger.warning("topology sign failed: %s", err)
+        try:
+            await self._pubsub.publish(TOPOLOGY_TOPIC, encode_descriptor(desc))
+            logger.debug("published topology ports=%d", len(desc["ports"]))
+        except Exception as err:  # noqa: BLE001
+            logger.warning("topology publish failed: %s", err)
+
+    async def _topology_loop(self) -> None:
+        while True:
+            await self._publish_topology()
+            await trio.sleep(self.config.topology_interval_secs)
+
+    async def _topology_receive(self, subscription: Any) -> None:
+        while True:
+            try:
+                message = await subscription.get()
+            except Exception as err:  # noqa: BLE001
+                logger.warning("topology subscription error: %s", err)
+                await trio.sleep(1)
+                continue
+            try:
+                from_peer = str(ID(message.from_id))
+                if from_peer == self.peer_id:
+                    continue
+                if not self.allowlist.allows(from_peer):
+                    continue
+                desc = decode_descriptor(message.data)
+                if str(desc.get("peer_id")) != from_peer:
+                    logger.warning(
+                        "topology peer_id mismatch from=%s claimed=%s",
+                        from_peer,
+                        desc.get("peer_id"),
+                    )
+                    continue
+                self._remote_topology[from_peer] = desc
+                addrs = [str(a) for a in (desc.get("listen_addrs") or [])]
+                self._remember_peer(from_peer, addrs)
+                logger.info(
+                    "topology from %s name=%s ports=%d",
+                    from_peer,
+                    desc.get("node_name"),
+                    len(desc.get("ports") or []),
+                )
+            except Exception as err:  # noqa: BLE001
+                logger.warning("bad topology message: %s", err)
+
     async def _on_mdns(self, peerinfo: PeerInfo) -> None:
         peer = str(peerinfo.peer_id)
         if peer == self.peer_id:
@@ -120,12 +291,35 @@ class WireNode:
         self._remember_peer(peer, addrs)
         assert self._host is not None
         try:
-            self._host.get_peerstore().add_addrs(
-                peerinfo.peer_id, peerinfo.addrs, 120
-            )
-            logger.info("mdns discovered peer=%s addrs=%s", peer, addrs)
+            self._host.get_peerstore().add_addrs(peerinfo.peer_id, peerinfo.addrs, 120)
+            if not self._is_connected(peer):
+                await self._host.connect(peerinfo)
+            logger.info("mdns discovered/connected peer=%s addrs=%s", peer, addrs)
+            await self._publish_topology()
         except Exception as err:  # noqa: BLE001
-            logger.warning("mdns peerstore update failed: %s", err)
+            logger.warning("mdns handle failed peer=%s err=%s", peer, err)
+            if (
+                self._resolved.mode is ConnectMode.AUTO
+                and self.config.relay_addrs
+                and peer not in self._auto_relay_escalated
+            ):
+                self._auto_relay_escalated.add(peer)
+                try:
+                    await self._ensure_connected(peer, via_relay=True)
+                except Exception as rerr:  # noqa: BLE001
+                    logger.warning("auto relay escalate failed peer=%s: %s", peer, rerr)
+
+    async def _auto_mdns_timer(self) -> None:
+        if self._resolved.mode is not ConnectMode.AUTO:
+            return
+        await trio.sleep(self._resolved.timers.mdns_timeout_secs)
+        if not self.config.relay_addrs:
+            return
+        self._dial_via_relay = True
+        logger.info(
+            "auto: mDNS window elapsed — subsequent dials prefer relay "
+            "(DCUtR may upgrade)"
+        )
 
     async def _handle_data_stream(self, stream: INetStream) -> None:
         remote = str(stream.muxed_conn.peer_id)
@@ -144,6 +338,13 @@ class WireNode:
                 await send_link_response(stream, False, f"unknown port: {dst_port}")
                 await stream.close()
                 return
+            if not self.port_acl.permits(
+                dst_port, remote, self.allowlist.allows(remote)
+            ):
+                self.audit.record("deny_link", peer=remote, port=dst_port)
+                await send_link_response(stream, False, f"ACL denied port {dst_port}")
+                await stream.close()
+                return
             if port.media_type != media:
                 await send_link_response(
                     stream,
@@ -152,23 +353,34 @@ class WireNode:
                 )
                 await stream.close()
                 return
-            host, port_n = _parse_host_port(port.target)
-            try:
-                tcp = await trio.open_tcp_stream(host, port_n)
-            except OSError as err:
-                await send_link_response(
-                    stream, False, f"dial local target failed: {err}"
-                )
-                await stream.close()
-                return
-            await send_link_response(stream, True)
-            logger.info(
-                "data link accepted remote=%s port=%s -> %s",
-                remote,
-                dst_port,
-                port.target,
-            )
-            await splice(tcp, stream)
+            if port.driver == "udp-out":
+                host, port_n = _parse_host_port(port.target)
+                await send_link_response(stream, True)
+                self.audit.record("accept_link", peer=remote, port=dst_port)
+                await udp_driver.serve_udp_out(host, port_n, stream)
+            elif port.driver == "tun-out":
+                try:
+                    fd, iface = tun_driver.open_tun(port.target or "nw0")
+                except Exception as err:  # noqa: BLE001
+                    await send_link_response(stream, False, f"tun open failed: {err}")
+                    await stream.close()
+                    return
+                await send_link_response(stream, True)
+                self.audit.record("accept_link", peer=remote, port=dst_port, iface=iface)
+                await tun_driver.splice_tun(fd, stream)
+            else:
+                host, port_n = _parse_host_port(port.target)
+                try:
+                    tcp = await trio.open_tcp_stream(host, port_n)
+                except OSError as err:
+                    await send_link_response(
+                        stream, False, f"dial local target failed: {err}"
+                    )
+                    await stream.close()
+                    return
+                await send_link_response(stream, True)
+                self.audit.record("accept_link", peer=remote, port=dst_port)
+                await splice(tcp, stream)
         except Exception as err:  # noqa: BLE001
             logger.warning("data handler error from %s: %s", remote, err)
             with trio.move_on_after(1):
@@ -181,8 +393,12 @@ class WireNode:
         peer = str(info.peer_id)
         if not self.allowlist.allows(peer):
             raise PermissionError(f"peer {peer} not allowlisted")
-        await self._host.connect(info)
+        if self._dial_via_relay and self.config.relay_addrs:
+            await self._ensure_connected(peer, via_relay=True)
+        else:
+            await self._host.connect(info)
         self._remember_peer(peer, [addr])
+        await self._publish_topology()
         return {"peer_id": peer, "multiaddr": addr, "status": "connected"}
 
     async def expose(
@@ -191,13 +407,23 @@ class WireNode:
         *,
         driver: str,
         target: str,
-        media_type: str = "tcp/stream",
+        media_type: str | None = None,
         tags: list[str] | None = None,
     ) -> ExposedPort:
-        _parse_host_port(target)
-        return self.ports.expose(
+        if driver != "tun-out":
+            _parse_host_port(target)
+        port = self.ports.expose(
             name, driver=driver, target=target, media_type=media_type, tags=tags
         )
+        self.audit.record("expose", port=name, driver=driver, target=target)
+        await self._publish_topology()
+        return port
+
+    async def unexpose(self, name: str) -> bool:
+        ok = self.ports.remove(name)
+        if ok:
+            await self._publish_topology()
+        return ok
 
     async def link(
         self,
@@ -209,6 +435,7 @@ class WireNode:
         assert self._host is not None and self._nursery is not None
         if not self.allowlist.allows(remote_peer):
             raise PermissionError(f"peer {remote_peer} not allowlisted")
+        await self._ensure_connected(remote_peer, via_relay=self._dial_via_relay)
         host, port = _parse_local_bind(local_bind)
         link_id = link_id or f"lnk-{uuid.uuid4().hex[:8]}"
         if link_id in self._links:
@@ -228,6 +455,14 @@ class WireNode:
         )
         self._links[link_id] = active
         self._nursery.start_soon(self._start_link_listener, active, listeners)
+        self.audit.record(
+            "link",
+            link_id=link_id,
+            remote_peer=remote_peer,
+            remote_port=remote_port,
+            local=f"{bound_host}:{bound_port}",
+        )
+        await self._publish_topology()
         return active
 
     async def _start_link_listener(
@@ -261,6 +496,7 @@ class WireNode:
         assert self._host is not None
         stream: INetStream | None = None
         try:
+            await self._ensure_connected(link.remote_peer, via_relay=self._dial_via_relay)
             stream = await self._host.new_stream(
                 self._pid(link.remote_peer), [DATA_PROTOCOL]
             )
@@ -281,7 +517,8 @@ class WireNode:
                 await stream.close()
                 return
             link.status = "connected"
-            await splice(tcp, stream)
+            filt = self._link_filters.get(link.link_id)
+            await splice(tcp, stream, filter_chain=filt)
         except Exception as err:  # noqa: BLE001
             logger.warning("link connection failed link_id=%s: %s", link.link_id, err)
             with trio.move_on_after(1):
@@ -297,54 +534,210 @@ class WireNode:
         if link.cancel_scope is not None:
             link.cancel_scope.cancel()
         link.status = "closed"
+        await self._publish_topology()
         return True
 
     def list_links(self) -> list[ActiveLink]:
         return list(self._links.values())
 
     def list_peers(self) -> list[dict[str, Any]]:
-        assert self._host is not None
+        peers = set(self._known_peers) | set(self._remote_topology)
         out: list[dict[str, Any]] = []
-        for peer, addrs in self._known_peers.items():
-            connected = False
-            try:
-                connected = bool(
-                    self._host.get_network().connections.get(self._pid(peer))
-                )
-            except Exception:  # noqa: BLE001
-                pass
+        for peer in sorted(peers):
+            topo = self._remote_topology.get(peer) or {}
             out.append(
                 {
                     "peer_id": peer,
-                    "addresses": list(addrs),
-                    "connected": connected,
+                    "node_name": topo.get("node_name"),
+                    "addresses": list(self._known_peers.get(peer, [])),
+                    "connected": self._is_connected(peer) if self._host else False,
+                    "ports": list(topo.get("ports") or []),
+                    "topology_ts": topo.get("timestamp"),
                 }
             )
         return out
+
+    def find_ports(
+        self,
+        *,
+        media_type: str | None = None,
+        tag: str | None = None,
+        direction: str | None = None,
+        name: str | None = None,
+        include_local: bool = True,
+    ) -> list[dict[str, Any]]:
+        hits: list[dict[str, Any]] = []
+
+        def _match(port: dict[str, Any], peer_id: str, node_name: str | None) -> None:
+            if name and port.get("port_id") != name:
+                return
+            if media_type and port.get("media_type") != media_type:
+                return
+            if direction and port.get("direction") != direction:
+                return
+            if tag and tag not in (port.get("tags") or []):
+                return
+            hits.append(
+                {
+                    "peer_id": peer_id,
+                    "node_name": node_name,
+                    **port,
+                }
+            )
+
+        if include_local and self._host is not None:
+            for p in self.ports.list_ports():
+                _match(p.to_dict(), self.peer_id, self.config.node_name)
+        for peer, topo in self._remote_topology.items():
+            for port in topo.get("ports") or []:
+                if isinstance(port, dict):
+                    _match(port, peer, topo.get("node_name"))
+        return hits
 
     def info(self) -> dict[str, Any]:
         return {
             "peer_id": self.peer_id if self._host else None,
             "node_name": self.config.node_name,
             "listen_addrs": self.listen_addrs() if self._host else [],
+            "connect_mode": self._resolved.mode.value,
+            "dial_via_relay": self._dial_via_relay,
+            "relays": list(self.config.relay_addrs),
             "allowlist_open": self.allowlist.open_mode,
             "allowlist": self.allowlist.as_list(),
+            "port_acl": self.port_acl.to_dict(),
             "ports": [p.to_dict() for p in self.ports.list_ports()],
             "links": [lnk.to_dict() for lnk in self.list_links()],
+            "remote_peers": len(self._remote_topology),
+            "filters": {k: len(v.filters) for k, v in self._link_filters.items()},
         }
+
+    async def insert_filter(
+        self,
+        link_id: str,
+        kind: str,
+        *,
+        path: str | None = None,
+        bytes_per_sec: float = 0,
+        drop_rate: float = 0,
+        delay_ms: float = 0,
+    ) -> dict[str, Any]:
+        if link_id not in self._links:
+            raise KeyError(f"unknown link_id: {link_id}")
+        chain = self._link_filters.setdefault(link_id, FilterChain())
+        filt = build_filter(
+            kind,
+            path=path,
+            bytes_per_sec=bytes_per_sec,
+            drop_rate=drop_rate,
+            delay_ms=delay_ms,
+        )
+        chain.filters.append(filt)
+        self.audit.record("insert_filter", link_id=link_id, kind=kind)
+        return {"link_id": link_id, "filters": len(chain.filters), "kind": kind}
+
+    async def clear_filters(self, link_id: str) -> bool:
+        chain = self._link_filters.pop(link_id, None)
+        if chain is None:
+            return False
+        chain.close()
+        self.audit.record("clear_filters", link_id=link_id)
+        return True
+
+    def acl_set(self, port_id: str, peers: list[str]) -> dict[str, Any]:
+        self.port_acl.set_peers(port_id, set(peers))
+        self.audit.record("acl_set", port=port_id, peers=peers)
+        return {"port_id": port_id, "peers": sorted(peers)}
+
+    def scene_save(self, name: str) -> dict[str, Any]:
+        scene = Scene(
+            name=name,
+            exposes=[p.to_dict() for p in self.ports.list_ports()],
+            links=[
+                {
+                    "remote_peer": lnk.remote_peer,
+                    "remote_port": lnk.remote_port,
+                    "local": f"tcp:{lnk.local_host}:{lnk.local_port}",
+                }
+                for lnk in self.list_links()
+            ],
+        )
+        path = self.scenes.save(scene)
+        self.audit.record("scene_save", name=name, path=str(path))
+        return scene.to_dict()
+
+    async def scene_load(self, name: str) -> dict[str, Any]:
+        scene = self.scenes.load(name)
+        for ex in scene.exposes:
+            await self.expose(
+                str(ex["port_id"]),
+                driver=str(ex.get("driver") or "tcp-out"),
+                target=str(ex["target"]),
+                media_type=str(ex.get("media_type") or "tcp/stream"),
+                tags=list(ex.get("tags") or []),
+            )
+        for lnk in scene.links:
+            await self.link(
+                str(lnk["remote_peer"]),
+                str(lnk["remote_port"]),
+                local_bind=str(lnk.get("local") or "tcp:127.0.0.1:0"),
+            )
+        self.audit.record("scene_load", name=name)
+        return scene.to_dict()
+
+    async def _setup_pubsub(self, host: Any, nursery: trio.Nursery) -> None:
+        gossipsub = GossipSub(
+            protocols=[GOSSIPSUB_PROTOCOL_ID],
+            degree=3,
+            degree_low=2,
+            degree_high=4,
+            direct_peers=None,
+            time_to_live=60,
+            gossip_window=2,
+            gossip_history=5,
+            heartbeat_initial_delay=1.0,
+            heartbeat_interval=3,
+        )
+        pubsub = Pubsub(host, gossipsub)
+        self._pubsub = pubsub
+        # Caller must enter background services; we store objects for that.
+        self._gossipsub = gossipsub
+
+    async def _after_pubsub_ready(self, nursery: trio.Nursery) -> None:
+        assert self._pubsub is not None
+        await self._pubsub.wait_until_ready()
+        sub = await self._pubsub.subscribe(TOPOLOGY_TOPIC)
+        nursery.start_soon(self._topology_receive, sub)
+        nursery.start_soon(self._topology_loop)
+        nursery.start_soon(self._auto_mdns_timer)
+        await self._publish_topology()
 
     async def run(self) -> None:
         cfg = self.config
+        resolved = self._resolved
         cfg.key_dir.mkdir(parents=True, exist_ok=True)
         store = FileSystemKeyStore(cfg.key_dir)
         listen = multiaddr.Multiaddr(cfg.listen)
 
+        logger.info(
+            "connect strategy mode=%s mdns=%s dcutr=%s reserve=%s dial_via_relay=%s",
+            resolved.mode.value,
+            resolved.enable_mdns,
+            resolved.enable_dcutr,
+            resolved.reserve_relay,
+            resolved.dial_via_relay,
+        )
+
         host = new_host(
             keystore=store,
             identity_name=cfg.identity_name,
-            enable_mDNS=cfg.enable_mdns,
+            enable_mDNS=resolved.enable_mdns,
         )
         self._host = host
+
+        need_relay_stack = bool(cfg.relay_addrs) or resolved.mode in (
+            ConnectMode.RELAY,
+            ConnectMode.AUTO,
+        )
 
         async with host.run(listen_addrs=[listen]), trio.open_nursery() as nursery:
             self._nursery = nursery
@@ -354,13 +747,94 @@ class WireNode:
             def _mdns_handler(pi: PeerInfo) -> None:
                 nursery.start_soon(self._on_mdns, pi)
 
-            if cfg.enable_mdns:
+            if resolved.enable_mdns:
                 peerDiscovery.register_peer_discovered_handler(_mdns_handler)
 
-            logger.info("peer_id=%s", self.peer_id)
-            for addr in host.get_addrs():
-                logger.info("listening %s", addr)
-            if self.allowlist.open_mode:
-                logger.warning("allowlist empty — allowing all peers (dev only)")
-            self._ready.set()
-            await trio.sleep_forever()
+            await self._setup_pubsub(host, nursery)
+            assert self._pubsub is not None and self._gossipsub is not None
+
+            async with background_trio_service(self._pubsub):
+                async with background_trio_service(self._gossipsub):
+                    if need_relay_stack and cfg.relay_addrs:
+                        await self._run_with_relay_client(host, nursery)
+                    else:
+                        await self._after_pubsub_ready(nursery)
+                        logger.info("peer_id=%s", self.peer_id)
+                        for addr in host.get_addrs():
+                            logger.info("listening %s", addr)
+                        if self.allowlist.open_mode:
+                            logger.warning(
+                                "allowlist empty — allowing all peers (dev only)"
+                            )
+                        self._ready.set()
+                        await trio.sleep_forever()
+
+    async def _run_with_relay_client(self, host: Any, nursery: trio.Nursery) -> None:
+        cfg = self.config
+        resolved = self._resolved
+        limits = RelayLimits(
+            duration=30 * 60,
+            data=64 << 20,
+            max_circuit_conns=16,
+            max_reservations=128,
+        )
+        relay_config = RelayConfig(
+            roles=RelayRole.STOP | RelayRole.CLIENT,
+            limits=limits,
+        )
+        circuit_proto = CircuitV2Protocol(host, limits=limits, allow_hop=False)
+        dcutr = DCUtRProtocol(host) if resolved.enable_dcutr else None
+        host.set_stream_handler(HOP_PROTOCOL_ID, circuit_proto._handle_hop_stream)
+        host.set_stream_handler(STOP_PROTOCOL_ID, circuit_proto._handle_stop_stream)
+
+        async with background_trio_service(circuit_proto):
+            transport = CircuitV2Transport(host, circuit_proto, relay_config)
+            self._circuit_transport = transport
+            discovery = RelayDiscovery(
+                host,
+                auto_reserve=resolved.reserve_relay and bool(cfg.relay_addrs),
+            )
+            transport.discovery = discovery
+            async with background_trio_service(discovery):
+                dcutr_cm = (
+                    background_trio_service(dcutr)
+                    if dcutr is not None
+                    else _NullAsyncCM()
+                )
+                async with dcutr_cm:
+                    for ra in cfg.relay_addrs:
+                        try:
+                            info = info_from_p2p_addr(multiaddr.Multiaddr(ra))
+                            logger.info("dialing relay %s", ra)
+                            await host.connect(info)
+                            if resolved.reserve_relay:
+                                await discovery._add_relay(info.peer_id)
+                                relay_info = discovery._discovered_relays.get(
+                                    info.peer_id
+                                )
+                                ok = bool(relay_info and relay_info.has_reservation)
+                                if not ok:
+                                    ok = await discovery.make_reservation(info.peer_id)
+                                if ok:
+                                    logger.info(
+                                        "relay reservation accepted relay_peer_id=%s",
+                                        info.peer_id,
+                                    )
+                                else:
+                                    logger.error(
+                                        "relay reservation failed relay_peer_id=%s",
+                                        info.peer_id,
+                                    )
+                        except Exception as err:  # noqa: BLE001
+                            logger.warning("relay dial failed %s: %s", ra, err)
+
+                    await self._after_pubsub_ready(nursery)
+                    logger.info("peer_id=%s", self.peer_id)
+                    for addr in host.get_addrs():
+                        logger.info("listening %s", addr)
+                    if self.allowlist.open_mode:
+                        logger.warning(
+                            "allowlist empty — allowing all peers (dev only)"
+                        )
+                    self._ready.set()
+                    await trio.sleep_forever()

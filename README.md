@@ -19,4 +19,20 @@ nwctl --ipc /tmp/nw-a.sock dial '<multiaddr from B>' --json
 nwctl --ipc /tmp/nw-a.sock link '<peerB>:echo' --local tcp:127.0.0.1:0 --json
 ```
 
-Smoke: `./scripts/smoke-local.sh`
+Smokes:
+
+```bash
+./scripts/smoke-local.sh
+./scripts/smoke-discovery.sh   # GossipSub find-ports
+./scripts/smoke-relay-local.sh # Circuit Relay v2 3-process
+./scripts/smoke-udp.sh         # udp-out expose
+```
+
+```bash
+networkwired --ui-port 8787   # SP8 patchbay UI
+nwctl scene-save lab          # SP3
+nwctl tap <link_id> --filter tap --path /tmp/nw.pcap  # SP7
+nwctl acl-set pg-staging --peer 12D3KooW...           # SP9
+```
+
+Connect modes: [doc/connect_modes.md](doc/connect_modes.md) · Tracker: [doc/TRACKING.md](doc/TRACKING.md)

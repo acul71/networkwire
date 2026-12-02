@@ -9,12 +9,20 @@ from pathlib import Path
 
 import trio
 
+from networkwire.connect import ConnectMode
 from networkwire.ipc import serve_ipc
 from networkwire.node import NodeConfig, WireNode
+from networkwire.relay_server import run_relay_server
 
 
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(prog="networkwired", description="NetworkWire daemon")
+    p.add_argument(
+        "--role",
+        choices=("node", "relay"),
+        default="node",
+        help="node = patchbay daemon; relay = Circuit Relay v2 hop",
+    )
     p.add_argument(
         "--ipc",
         type=Path,
@@ -39,20 +47,86 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default="",
         help="Comma-separated PeerIDs (empty = allow all, dev only)",
     )
+    p.add_argument(
+        "--connect-mode",
+        default="lan",
+        help="manual|lan|relay|auto (default lan)",
+    )
+    p.add_argument(
+        "--relay",
+        action="append",
+        default=[],
+        help="Relay multiaddr (repeatable)",
+    )
+    p.add_argument(
+        "--reserve-relay",
+        action="store_true",
+        help="Reserve a circuit on configured relays (provider side)",
+    )
+    p.add_argument(
+        "--dial-via-relay",
+        action="store_true",
+        help="Dial peers through /p2p-circuit (client side)",
+    )
+    p.add_argument("--no-dcutr", action="store_true")
     p.add_argument("--no-mdns", action="store_true")
+    p.add_argument(
+        "--ui-port",
+        type=int,
+        default=0,
+        help="Serve SP8 patchbay UI on 127.0.0.1:PORT (0=disabled)",
+    )
+    p.add_argument(
+        "--audit-log",
+        type=Path,
+        default=None,
+        help="Append-only JSONL audit log path (SP9)",
+    )
     p.add_argument("-v", "--verbose", action="store_true")
     return p.parse_args(argv)
 
 
 async def _async_main(args: argparse.Namespace) -> None:
+    if args.role == "relay":
+        await run_relay_server(
+            listen=args.listen,
+            key_dir=args.key_dir,
+            identity_name=args.identity_name or "relay",
+        )
+        return
+
     allow = {x.strip() for x in args.allowlist.split(",") if x.strip()}
+    mode = ConnectMode.parse(args.connect_mode)
+    enable_mdns = not args.no_mdns
+    if mode is ConnectMode.LAN:
+        enable_mdns = True
+    if mode is ConnectMode.RELAY:
+        enable_mdns = False
+    if args.no_mdns:
+        enable_mdns = False
+
+    reserve = args.reserve_relay
+    dial_via = args.dial_via_relay
+    if mode is ConnectMode.RELAY and args.relay:
+        reserve = True
+        dial_via = True
+    if mode is ConnectMode.AUTO and args.relay:
+        reserve = True
+        # dial_via starts false; auto timer escalates
+
     cfg = NodeConfig(
         listen=args.listen,
         key_dir=args.key_dir,
         identity_name=args.identity_name,
-        enable_mdns=not args.no_mdns,
+        enable_mdns=enable_mdns,
         allowlist=allow,
         node_name=args.node_name,
+        connect_mode=mode,
+        relay_addrs=list(args.relay),
+        enable_dcutr=not args.no_dcutr,
+        reserve_relay=reserve,
+        dial_via_relay=dial_via,
+        audit_path=args.audit_log,
     )
     node = WireNode(cfg)
 
@@ -64,6 +138,12 @@ async def _async_main(args: argparse.Namespace) -> None:
         for addr in node.listen_addrs():
             print(f"listen={addr}", flush=True)
         print(f"ipc={args.ipc}", flush=True)
+        print(f"connect_mode={node._resolved.mode.value}", flush=True)
+
+        if args.ui_port:
+            from networkwire.ui.server import serve_ui
+
+            nursery.start_soon(serve_ui, node, "127.0.0.1", args.ui_port)
 
         await serve_ipc(node, args.ipc)
 

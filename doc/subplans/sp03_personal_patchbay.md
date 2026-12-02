@@ -1,6 +1,6 @@
 # SP3 — Personal Patchbay
 
-**Status:** todo  
+**Status:** done
 **Depends on:** SP1 (+ SP2 preferred)
 
 ## Problem
