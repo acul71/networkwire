@@ -1,0 +1,48 @@
+"""Bidirectional byte pumps between libp2p and local TCP streams."""
+
+from __future__ import annotations
+
+import logging
+
+import trio
+from libp2p.network.stream.exceptions import StreamEOF, StreamError
+from libp2p.network.stream.net_stream import INetStream
+
+logger = logging.getLogger("networkwire.splice")
+
+_CHUNK = 65536
+
+
+async def _pump_tcp_to_p2p(tcp: trio.SocketStream, p2p: INetStream) -> None:
+    try:
+        while True:
+            data = await tcp.receive_some(_CHUNK)
+            if not data:
+                break
+            await p2p.write(data)
+    except (StreamEOF, StreamError, trio.BrokenResourceError, trio.ClosedResourceError):
+        pass
+    finally:
+        with trio.move_on_after(1):
+            await p2p.close()
+
+
+async def _pump_p2p_to_tcp(p2p: INetStream, tcp: trio.SocketStream) -> None:
+    try:
+        while True:
+            data = await p2p.read(_CHUNK)
+            if not data:
+                break
+            await tcp.send_all(data)
+    except (StreamEOF, StreamError, trio.BrokenResourceError, trio.ClosedResourceError):
+        pass
+    finally:
+        with trio.move_on_after(1):
+            await tcp.aclose()
+
+
+async def splice(tcp: trio.SocketStream, p2p: INetStream) -> None:
+    """Run until either side closes; cancels the sibling pump."""
+    async with trio.open_nursery() as nursery:
+        nursery.start_soon(_pump_tcp_to_p2p, tcp, p2p)
+        nursery.start_soon(_pump_p2p_to_tcp, p2p, tcp)

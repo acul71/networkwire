@@ -1,0 +1,35 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "networkwire"
+version = "0.1.0"
+description = "PipeWire-inspired P2P service patchbay on py-libp2p (Agent Mesh MVP)"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+dependencies = [
+  "libp2p>=0.8.3",
+  "trio>=0.26",
+  "multiaddr>=0.0.9",
+  "typer>=0.12",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "pytest-trio>=0.8"]
+
+[project.scripts]
+networkwired = "networkwire.daemon:main"
+nwctl = "networkwire.cli:app"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/networkwire"]
+
+[tool.pytest.ini_options]
+trio_mode = true
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.hatch.metadata]
+allow-direct-references = true
