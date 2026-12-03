@@ -192,9 +192,10 @@ def tap_cmd(
     bytes_per_sec: float = typer.Option(0, "--bytes-per-sec"),
     drop_rate: float = typer.Option(0, "--drop-rate"),
     delay_ms: float = typer.Option(0, "--delay-ms"),
+    max_bytes: int = typer.Option(0, "--max-bytes", help="Cap for max-bytes filter"),
     as_json: bool = typer.Option(True, "--json/--no-json"),
 ) -> None:
-    """Insert an inline filter on an active link (SP7)."""
+    """Insert an inline filter on an active link (SP7 / SP7+)."""
     _out(
         _run(
             ctx.obj["ipc"],
@@ -206,6 +207,7 @@ def tap_cmd(
                 "bytes_per_sec": bytes_per_sec,
                 "drop_rate": drop_rate,
                 "delay_ms": delay_ms,
+                "max_bytes": max_bytes,
             },
         ),
         as_json,

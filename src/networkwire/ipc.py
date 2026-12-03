@@ -117,6 +117,7 @@ async def handle_request(node: WireNode, req: dict[str, Any]) -> dict[str, Any]:
                 bytes_per_sec=float(params.get("bytes_per_sec") or 0),
                 drop_rate=float(params.get("drop_rate") or 0),
                 delay_ms=float(params.get("delay_ms") or 0),
+                max_bytes=int(params.get("max_bytes") or 0),
             )
         elif method == "clear_filters":
             result = {"cleared": await node.clear_filters(str(params["link_id"]))}

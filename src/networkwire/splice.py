@@ -25,6 +25,8 @@ async def _pump_tcp_to_p2p(
             if filt is not None:
                 data = await filt.process(data)
                 if data is None:
+                    if getattr(filt, "exhausted", False):
+                        break
                     continue
             await p2p.write(data)
     except (StreamEOF, StreamError, trio.BrokenResourceError, trio.ClosedResourceError):
@@ -45,6 +47,8 @@ async def _pump_p2p_to_tcp(
             if filt is not None:
                 data = await filt.process(data)
                 if data is None:
+                    if getattr(filt, "exhausted", False):
+                        break
                     continue
             await tcp.send_all(data)
     except (StreamEOF, StreamError, trio.BrokenResourceError, trio.ClosedResourceError):

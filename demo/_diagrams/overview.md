@@ -12,4 +12,8 @@ flowchart LR
   d10 --> d11["11 graph UI"]
   d11 --> d12["12 DNS UDP"]
   d12 --> d13["13 FFmpeg UDP"]
+  d13 --> d14["14 MCP tools"]
+  d14 --> d15["15 httpx nw"]
+  d15 --> d16["16 stdio pipeline"]
+  d16 --> d17["17 max-bytes"]
 ```

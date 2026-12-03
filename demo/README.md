@@ -32,6 +32,10 @@ flowchart LR
   d10 --> d11["11 graph UI"]
   d11 --> d12["12 DNS UDP"]
   d12 --> d13["13 FFmpeg UDP"]
+  d13 --> d14["14 MCP tools"]
+  d14 --> d15["15 httpx nw"]
+  d15 --> d16["16 stdio pipeline"]
+  d16 --> d17["17 max-bytes"]
 ```
 
 Source: [`_diagrams/overview.md`](_diagrams/overview.md).
@@ -40,7 +44,7 @@ Source: [`_diagrams/overview.md`](_diagrams/overview.md).
 
 | Demo | Fragment | Also in README |
 |---|---|---|
-| Suite path (01→13) | [`_diagrams/overview.md`](_diagrams/overview.md) | above |
+| Suite path (01→17) | [`_diagrams/overview.md`](_diagrams/overview.md) | above |
 | 01 | [`_diagrams/01-two-peer-link.md`](_diagrams/01-two-peer-link.md) | [01-two-peer-link](01-two-peer-link/) |
 | 02 | [`_diagrams/02-discovery-find-ports.md`](_diagrams/02-discovery-find-ports.md) | [02-discovery-find-ports](02-discovery-find-ports/) |
 | 03 | [`_diagrams/03-relay-circuit.md`](_diagrams/03-relay-circuit.md) | [03-relay-circuit](03-relay-circuit/) |
@@ -54,6 +58,10 @@ Source: [`_diagrams/overview.md`](_diagrams/overview.md).
 | 11 | [`_diagrams/11-graph-ui.md`](_diagrams/11-graph-ui.md) | [11-graph-ui](11-graph-ui/) |
 | 12 | [`_diagrams/12-dns-udp.md`](_diagrams/12-dns-udp.md) | [12-dns-udp](12-dns-udp/) |
 | 13 | [`_diagrams/13-rtp-ffmpeg.md`](_diagrams/13-rtp-ffmpeg.md) | [13-rtp-ffmpeg](13-rtp-ffmpeg/) |
+| 14 | [`_diagrams/14-mcp-tools.md`](_diagrams/14-mcp-tools.md) | [14-mcp-tools](14-mcp-tools/) |
+| 15 | [`_diagrams/15-httpx-nw.md`](_diagrams/15-httpx-nw.md) | [15-httpx-nw](15-httpx-nw/) |
+| 16 | [`_diagrams/16-stdio-pipeline.md`](_diagrams/16-stdio-pipeline.md) | [16-stdio-pipeline](16-stdio-pipeline/) |
+| 17 | [`_diagrams/17-max-bytes.md`](_diagrams/17-max-bytes.md) | [17-max-bytes](17-max-bytes/) |
 
 ## Layout
 
@@ -76,6 +84,10 @@ demo/
   11-graph-ui/               SP8+ WS/SVG patchbay
   12-dns-udp/                SP4+ DNS through UDP splice
   13-rtp-ffmpeg/             SP4+ FFmpeg MPEG-TS/UDP (or SKIP)
+  14-mcp-tools/              SP10 nw-mcp stdio tools
+  15-httpx-nw/               SP6+ httpx nw:// transport
+  16-stdio-pipeline/         stdio-out process splice
+  17-max-bytes/              SP7+ max-bytes guardrail
 ```
 
 ## Conventions
@@ -105,13 +117,18 @@ demo/
 | [11-graph-ui](11-graph-ui/) | SP8+ | patchbay assets + WS/HTTP topology |
 | [12-dns-udp](12-dns-udp/) | SP4+ | DNS A query through UDP splice |
 | [13-rtp-ffmpeg](13-rtp-ffmpeg/) | SP4+ | FFmpeg MPEG-TS/UDP packets (or `SKIP`) |
+| [14-mcp-tools](14-mcp-tools/) | SP10 | nw-mcp list_mesh_ports + create_wire |
+| [15-httpx-nw](15-httpx-nw/) | SP6+ | httpx `nw://mesh/…` → HTTP 200 |
+| [16-stdio-pipeline](16-stdio-pipeline/) | — | stdio-out uppercase process |
+| [17-max-bytes](17-max-bytes/) | SP7+ | max-bytes filter audit trip |
 
 ## Run all
 
 ```bash
 uv sync
-for d in demo/0{1..9}-*/ demo/1{0..3}-*/; do
+for d in demo/0{1..9}-*/ demo/1{0..7}-*/; do
   echo ">>> $d"
   if [[ "$d" == *06-tun* || "$d" == *13-rtp* ]]; then ALLOW_SKIP=1 "$d/run.sh"; else "$d/run.sh"; fi
 done
 ```
+

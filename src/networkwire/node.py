@@ -43,6 +43,7 @@ from networkwire.authz import (
     verify_descriptor,
 )
 from networkwire.connect import AutoConnectTimers, ConnectMode, ResolvedConnect
+from networkwire.drivers import stdio as stdio_driver
 from networkwire.drivers import tun as tun_driver
 from networkwire.drivers import udp as udp_driver
 from networkwire.filters import FilterChain, build_filter
@@ -441,6 +442,20 @@ class WireNode:
                 await send_link_response(stream, True)
                 self.audit.record("accept_link", peer=remote, port=dst_port, iface=iface)
                 await tun_driver.splice_tun(fd, stream)
+            elif port.driver == "stdio-out":
+                try:
+                    argv = stdio_driver.parse_argv(port.target)
+                except Exception as err:  # noqa: BLE001
+                    await send_link_response(
+                        stream, False, f"stdio-out target invalid: {err}"
+                    )
+                    await stream.close()
+                    return
+                await send_link_response(stream, True)
+                self.audit.record(
+                    "accept_link", peer=remote, port=dst_port, driver="stdio-out"
+                )
+                await stdio_driver.serve_stdio_out(argv, stream)
             else:
                 host, port_n = _parse_host_port(port.target)
                 try:
@@ -483,8 +498,11 @@ class WireNode:
         media_type: str | None = None,
         tags: list[str] | None = None,
     ) -> ExposedPort:
-        if driver != "tun-out":
+        if driver not in ("tun-out", "stdio-out"):
             _parse_host_port(target)
+        if driver == "stdio-out":
+            # validate argv early
+            stdio_driver.parse_argv(target)
         port = self.ports.expose(
             name, driver=driver, target=target, media_type=media_type, tags=tags
         )
@@ -809,20 +827,39 @@ class WireNode:
         bytes_per_sec: float = 0,
         drop_rate: float = 0,
         delay_ms: float = 0,
+        max_bytes: int = 0,
     ) -> dict[str, Any]:
         if link_id not in self._links:
             raise KeyError(f"unknown link_id: {link_id}")
         chain = self._link_filters.setdefault(link_id, FilterChain())
+
+        def _on_trip() -> None:
+            self.audit.record(
+                "filter_max_bytes", link_id=link_id, max_bytes=max_bytes
+            )
+
         filt = build_filter(
             kind,
             path=path,
             bytes_per_sec=bytes_per_sec,
             drop_rate=drop_rate,
             delay_ms=delay_ms,
+            max_bytes=max_bytes,
+            on_trip=_on_trip if kind in ("max-bytes", "max_bytes") else None,
         )
         chain.filters.append(filt)
-        self.audit.record("insert_filter", link_id=link_id, kind=kind)
-        return {"link_id": link_id, "filters": len(chain.filters), "kind": kind}
+        self.audit.record(
+            "insert_filter",
+            link_id=link_id,
+            kind=kind,
+            max_bytes=max_bytes or None,
+        )
+        return {
+            "link_id": link_id,
+            "filters": len(chain.filters),
+            "kind": kind,
+            "max_bytes": max_bytes or None,
+        }
 
     async def clear_filters(self, link_id: str) -> bool:
         chain = self._link_filters.pop(link_id, None)

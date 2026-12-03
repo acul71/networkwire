@@ -23,3 +23,9 @@ Python apps want an in-process patchable network layer without hardcoding IPs/br
 - Sample worker with no hardcoded peer addresses
 - Unit tests using mock ports
 - Documented asyncio bridge limitations
+
+## Depth exit notes (SP6+)
+
+- [`NetworkWireTransport`](../../src/networkwire/http.py) — mount `nw://` on httpx; URL `nw://mesh/<peer_id>/<port_id>/…` auto-links via IPC
+- Demo: [`15-httpx-nw`](../../demo/15-httpx-nw/)
+

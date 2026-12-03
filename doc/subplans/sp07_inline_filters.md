@@ -21,3 +21,8 @@ Agents/operators need temporary taps, rate limits, or inspect nodes on live wire
 
 - Temporary HTTP inspect tap on an agent-created wire
 - Clean removal restores direct path or tears down filter chain safely
+
+## Depth exit notes (SP7+)
+
+- `max-bytes` hard transfer cap (`nwctl tap … --filter max-bytes --max-bytes N`); audit `filter_max_bytes`
+- Demo: [`17-max-bytes`](../../demo/17-max-bytes/)

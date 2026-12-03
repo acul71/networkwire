@@ -6,7 +6,10 @@ from pathlib import Path
 
 from libp2p.crypto.ed25519 import create_new_key_pair
 
+import pytest
+
 from networkwire.authz import PortACL, sign_descriptor, verify_descriptor
+from networkwire.filters import MaxBytesFilter, build_filter
 from networkwire.scenes import Scene, SceneStore
 from networkwire.sdk import EmbeddableNode
 
@@ -45,3 +48,23 @@ def test_embeddable_node_api() -> None:
     assert "in" in node.inputs
     assert inp.media == "application/json"
     assert out.name == "out"
+
+
+@pytest.mark.trio
+async def test_max_bytes_filter_trips() -> None:
+    tripped: list[bool] = []
+    filt = MaxBytesFilter(limit=5, _on_trip=lambda: tripped.append(True))
+    assert await filt.process(b"abc") == b"abc"
+    assert not filt.exhausted
+    assert await filt.process(b"defg") == b"de"
+    assert filt.exhausted
+    assert tripped == [True]
+    assert await filt.process(b"xx") is None
+
+
+def test_build_max_bytes_filter() -> None:
+    f = build_filter("max-bytes", max_bytes=10)
+    assert isinstance(f, MaxBytesFilter)
+    assert f.limit == 10
+    with pytest.raises(ValueError, match="max_bytes"):
+        build_filter("max-bytes", max_bytes=0)

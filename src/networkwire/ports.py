@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-SUPPORTED_OUT = {"tcp-out", "udp-out", "tun-out"}
+SUPPORTED_OUT = {"tcp-out", "udp-out", "tun-out", "stdio-out"}
 MEDIA_FOR_DRIVER = {
     "tcp-out": "tcp/stream",
     "udp-out": "udp/datagram",
     "tun-out": "ip/tun",
+    # Same as tcp/stream so ephemeral tcp: links match without waiting for topology.
+    "stdio-out": "tcp/stream",
 }
 
 

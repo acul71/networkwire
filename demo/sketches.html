@@ -403,6 +403,61 @@
         ],
         wires: [["pc1", "pc2", ""]],
       },
+      {
+        id: "14",
+        title: "MCP tools",
+        blurb: "An agent talks to nw-mcp over stdio on PC_1. Tools list_mesh_ports and create_wire drive the same IPC as nwctl.",
+        boxes: [
+          {
+            id: "pc1", badge: "PC_1", name: "Agent host", meta: "nw-mcp --ipc", tags: ["list_mesh_ports", "create_wire"], col: "col-5",
+            apps: [{ badge: "MCP", badgeClass: "browser", name: "nw-mcp", meta: "on PC_1 · stdio MCP", tags: [{ t: "tools OK", c: "ok" }] }],
+          },
+          { id: "pc2", badge: "PC_2", name: "Provider", meta: "echo-http expose", tags: [{ t: "echo-http", c: "port" }, { t: "linked", c: "ok" }], col: "col-5" },
+        ],
+        wires: [["pc1", "pc2", ""]],
+      },
+      {
+        id: "15",
+        title: "httpx nw://",
+        blurb: "Python on PC_1 uses NetworkWireTransport; GET nw://mesh/<peer>/echo-http/ auto-links and returns HTTP 200.",
+        boxes: [
+          {
+            id: "pc1", badge: "PC_1", name: "Client", meta: "httpx + IPC", tags: ["nw://mesh/…"], col: "col-5",
+            apps: [{ badge: "APP", badgeClass: "app", name: "httpx client", meta: "on PC_1", tags: [{ t: "HTTP 200", c: "ok" }] }],
+          },
+          {
+            id: "pc2", badge: "PC_2", name: "Provider", meta: "tcp-out", tags: [{ t: "echo-http", c: "port" }], col: "col-5",
+            apps: [{ badge: "APP", badgeClass: "app", name: "http.server", meta: "on PC_2", tags: ["127.0.0.1"] }],
+          },
+        ],
+        wires: [["pc1", "pc2", ""]],
+      },
+      {
+        id: "16",
+        title: "stdio pipeline",
+        blurb: "PC_2 exposes a local uppercase process via stdio-out. PC_1’s TCP link sends a line and gets HELLO back.",
+        boxes: [
+          { id: "pc1", badge: "PC_1", name: "Sender", meta: "tcp: local bind", tags: ["hello stdio"], col: "col-5" },
+          {
+            id: "pc2", badge: "PC_2", name: "Provider", meta: "stdio-out", tags: [{ t: "upper", c: "port" }], col: "col-5",
+            apps: [{ badge: "APP", badgeClass: "app", name: "upper.py", meta: "on PC_2 · stdin/stdout", tags: [{ t: "HELLO STDIO", c: "ok" }] }],
+          },
+        ],
+        wires: [["pc1", "pc2", ""]],
+      },
+      {
+        id: "17",
+        title: "max-bytes",
+        blurb: "On PC_1 a max-bytes filter caps the wire. Oversized POST trips filter_max_bytes in the audit log.",
+        boxes: [
+          {
+            id: "pc1", badge: "PC_1", name: "Caller", meta: "tap max-bytes", tags: [{ t: "cap 32B", c: "warn" }, { t: "audit", c: "ok" }], col: "col-5",
+            apps: [{ badge: "DSP", badgeClass: "app", name: "max-bytes", meta: "on PC_1 · inline filter", tags: ["filter_max_bytes"] }],
+          },
+          { id: "pc2", badge: "PC_2", name: "Provider", meta: "echo-http", tags: [{ t: "echo-http", c: "port" }], col: "col-5" },
+        ],
+        wires: [["pc1", "pc2", ""]],
+      },
     ];
 
     const tabs = document.getElementById("tabs");

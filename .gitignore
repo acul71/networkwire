@@ -17,3 +17,8 @@ build/
 *.swp
 .idea/
 .vscode/
+
+# Private WAN lab secrets (see doc/ops-wan-lab.md, ops/README.md)
+/ops/private.env
+/ops/private.md
+/ops/keys/

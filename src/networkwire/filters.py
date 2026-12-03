@@ -80,8 +80,48 @@ class ChaosFilter:
 
 
 @dataclass
+class MaxBytesFilter:
+    """Hard transfer cap — stop forwarding after `limit` bytes (SP7+ guardrail)."""
+
+    limit: int
+    _seen: int = 0
+    exhausted: bool = False
+    _on_trip: Any = field(default=None, repr=False)
+
+    async def process(self, data: bytes) -> bytes | None:
+        if self.exhausted:
+            return None
+        if self._seen >= self.limit:
+            self._trip()
+            return None
+        remain = self.limit - self._seen
+        if len(data) > remain:
+            self._seen = self.limit
+            self._trip()
+            return data[:remain] if remain > 0 else None
+        self._seen += len(data)
+        if self._seen >= self.limit:
+            self._trip()
+        return data
+
+    def _trip(self) -> None:
+        if self.exhausted:
+            return
+        self.exhausted = True
+        if callable(self._on_trip):
+            try:
+                self._on_trip()
+            except Exception:  # noqa: BLE001
+                logger.warning("max-bytes on_trip callback failed", exc_info=True)
+
+
+@dataclass
 class FilterChain:
     filters: list[Any] = field(default_factory=list)
+
+    @property
+    def exhausted(self) -> bool:
+        return any(getattr(f, "exhausted", False) for f in self.filters)
 
     async def process(self, data: bytes) -> bytes | None:
         cur: bytes | None = data
@@ -105,6 +145,8 @@ def build_filter(
     bytes_per_sec: float = 0,
     drop_rate: float = 0,
     delay_ms: float = 0,
+    max_bytes: int = 0,
+    on_trip: Any | None = None,
 ) -> Any:
     if kind == "tap":
         if not path:
@@ -116,4 +158,8 @@ def build_filter(
         return ThrottleFilter(bytes_per_sec=bytes_per_sec)
     if kind == "chaos":
         return ChaosFilter(drop_rate=drop_rate, delay_ms=delay_ms)
+    if kind in ("max-bytes", "max_bytes"):
+        if max_bytes <= 0:
+            raise ValueError("max-bytes requires max_bytes > 0")
+        return MaxBytesFilter(limit=int(max_bytes), _on_trip=on_trip)
     raise ValueError(f"unknown filter type: {kind}")
