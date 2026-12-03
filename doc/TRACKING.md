@@ -7,7 +7,7 @@
 | Path | B (Appendix-driven, re-scoped) |
 | Primary MVP | **Agent mesh** |
 | Stack pin | `libp2p>=0.8.3` (see [research_notes.md](research_notes.md)) |
-| Last updated | 2026-12-03 (SP0–SP9 + Depth + Agent autonomy) |
+| Last updated | 2026-12-03 (SP0–SP9 + Depth + Agent autonomy + Room hub local) |
 
 ## Status legend
 
@@ -47,6 +47,16 @@ MVP board rows stay **done**; these deepen the three thin exit areas without ren
 | — | `stdio-out` driver | **done** | process stdin/stdout splice; demo [16-stdio-pipeline](../demo/16-stdio-pipeline/) |
 | SP7+ | `max-bytes` filter | **done** | hard transfer cap + `filter_max_bytes` audit; demo [17-max-bytes](../demo/17-max-bytes/) |
 
+## Room hub (N→1)
+
+Local dry-run before WAN. NetworkWire opens unicast links only; fan-out lives in the room app behind `tcp-out`.
+
+| Demo | Status | Notes |
+|---|---|---|
+| [18-room-hub-chat](../demo/18-room-hub-chat/) | **done** (local, N=10) | line chat broadcast; `CLIENTS=` override |
+| [19-room-hub-media](../demo/19-room-hub-media/) | **done** (local, N=10) | length-prefixed frame hub (SFU-shaped, not WebRTC) |
+| Next | **todo** | IONOS via [ops-wan-lab.md](ops-wan-lab.md) § “Next: room hub over relay” |
+
 ## Smokes
 
 ```bash
@@ -60,12 +70,14 @@ uv run pytest
 
 ## Demos
 
-SP-by-SP proof runners with timestamped logs: [demo/README.md](../demo/README.md) (`01`–`17`).
+SP-by-SP proof runners with timestamped logs: [demo/README.md](../demo/README.md) (`01`–`19`).
 
 ```bash
 uv sync
 ./demo/01-two-peer-link/run.sh
 # … see demo/README.md for the full suite / run-all loop
+./demo/18-room-hub-chat/run.sh
+./demo/19-room-hub-media/run.sh
 ```
 
 UI: `networkwired --ui-port 8787` then open `http://127.0.0.1:8787/` (WebSocket graph patchbay).
@@ -73,7 +85,8 @@ UI: `networkwired --ui-port 8787` then open `http://127.0.0.1:8787/` (WebSocket 
 ## WAN / private lab
 
 Public checklist (no real PeerIDs/hosts): [ops-wan-lab.md](ops-wan-lab.md).  
-Fill [`ops/private.env.example`](../ops/private.env.example) → gitignored `ops/private.env`.
+Fill [`ops/private.env.example`](../ops/private.env.example) → gitignored `ops/private.env`.  
+Room-hub WAN reuse is sketched there as the next lab step after local demos 18/19.
 
 ## Research clones
 

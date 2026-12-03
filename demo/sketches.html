@@ -458,6 +458,36 @@
         ],
         wires: [["pc1", "pc2", ""]],
       },
+      {
+        id: "18",
+        title: "Room hub chat",
+        blurb: "Ten client peers each link into one hub port. A chat process on the hub fan-outs lines — NetworkWire stays unicast; the room app does N→1 fan-out.",
+        boxes: [
+          { id: "c1", badge: "PC_1", name: "Client", meta: "peer-c1 · link", tags: [{ t: "tcp:local", c: "port" }], col: "col-3" },
+          { id: "c2", badge: "PC_2", name: "Client", meta: "peer-c2 · link", tags: [{ t: "tcp:local", c: "port" }], col: "col-3" },
+          { id: "c3", badge: "PC_3", name: "Client", meta: "peer-c3 · link", tags: [{ t: "×10 clients", c: "warn" }], col: "col-3" },
+          {
+            id: "hub", badge: "HUB", badgeClass: "relay", name: "peer-hub", meta: "expose room-chat", tags: [{ t: "room-chat", c: "port" }], col: "col-3",
+            apps: [{ badge: "APP", badgeClass: "app", name: "room_server", meta: "on hub · line broadcast", tags: [{ t: "9 foreign lines", c: "ok" }] }],
+          },
+        ],
+        wires: [["c1", "hub", ""], ["c2", "hub", ""], ["c3", "hub", ""]],
+      },
+      {
+        id: "19",
+        title: "Room hub media",
+        blurb: "Same N→1 topology: clients send opaque length-prefixed frames; frame_hub fans them out (SFU-shaped stand-in — not LiveKit/WebRTC).",
+        boxes: [
+          { id: "c1", badge: "PC_1", name: "Client", meta: "peer-c1 · frame", tags: [{ t: "tcp:local", c: "port" }], col: "col-3" },
+          { id: "c2", badge: "PC_2", name: "Client", meta: "peer-c2 · frame", tags: [{ t: "tcp:local", c: "port" }], col: "col-3" },
+          { id: "c3", badge: "PC_3", name: "Client", meta: "peer-c3 · frame", tags: [{ t: "×10 clients", c: "warn" }], col: "col-3" },
+          {
+            id: "hub", badge: "HUB", badgeClass: "relay", name: "peer-hub", meta: "expose room-media", tags: [{ t: "room-media", c: "port" }], col: "col-3",
+            apps: [{ badge: "APP", badgeClass: "app", name: "frame_hub", meta: "on hub · SFU-shaped", tags: [{ t: "9 foreign frames", c: "ok" }] }],
+          },
+        ],
+        wires: [["c1", "hub", ""], ["c2", "hub", ""], ["c3", "hub", ""]],
+      },
     ];
 
     const tabs = document.getElementById("tabs");

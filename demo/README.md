@@ -36,6 +36,8 @@ flowchart LR
   d14 --> d15["15 httpx nw"]
   d15 --> d16["16 stdio pipeline"]
   d16 --> d17["17 max-bytes"]
+  d17 --> d18["18 room hub chat"]
+  d18 --> d19["19 room hub media"]
 ```
 
 Source: [`_diagrams/overview.md`](_diagrams/overview.md).
@@ -44,7 +46,7 @@ Source: [`_diagrams/overview.md`](_diagrams/overview.md).
 
 | Demo | Fragment | Also in README |
 |---|---|---|
-| Suite path (01→17) | [`_diagrams/overview.md`](_diagrams/overview.md) | above |
+| Suite path (01→19) | [`_diagrams/overview.md`](_diagrams/overview.md) | above |
 | 01 | [`_diagrams/01-two-peer-link.md`](_diagrams/01-two-peer-link.md) | [01-two-peer-link](01-two-peer-link/) |
 | 02 | [`_diagrams/02-discovery-find-ports.md`](_diagrams/02-discovery-find-ports.md) | [02-discovery-find-ports](02-discovery-find-ports/) |
 | 03 | [`_diagrams/03-relay-circuit.md`](_diagrams/03-relay-circuit.md) | [03-relay-circuit](03-relay-circuit/) |
@@ -62,6 +64,8 @@ Source: [`_diagrams/overview.md`](_diagrams/overview.md).
 | 15 | [`_diagrams/15-httpx-nw.md`](_diagrams/15-httpx-nw.md) | [15-httpx-nw](15-httpx-nw/) |
 | 16 | [`_diagrams/16-stdio-pipeline.md`](_diagrams/16-stdio-pipeline.md) | [16-stdio-pipeline](16-stdio-pipeline/) |
 | 17 | [`_diagrams/17-max-bytes.md`](_diagrams/17-max-bytes.md) | [17-max-bytes](17-max-bytes/) |
+| 18 | [`_diagrams/18-room-hub-chat.md`](_diagrams/18-room-hub-chat.md) | [18-room-hub-chat](18-room-hub-chat/) |
+| 19 | [`_diagrams/19-room-hub-media.md`](_diagrams/19-room-hub-media.md) | [19-room-hub-media](19-room-hub-media/) |
 
 ## Layout
 
@@ -88,6 +92,8 @@ demo/
   15-httpx-nw/               SP6+ httpx nw:// transport
   16-stdio-pipeline/         stdio-out process splice
   17-max-bytes/              SP7+ max-bytes guardrail
+  18-room-hub-chat/          N→1 chat room (10 clients + hub)
+  19-room-hub-media/         N→1 SFU-shaped frame hub
 ```
 
 ## Conventions
@@ -121,12 +127,14 @@ demo/
 | [15-httpx-nw](15-httpx-nw/) | SP6+ | httpx `nw://mesh/…` → HTTP 200 |
 | [16-stdio-pipeline](16-stdio-pipeline/) | — | stdio-out uppercase process |
 | [17-max-bytes](17-max-bytes/) | SP7+ | max-bytes filter audit trip |
+| [18-room-hub-chat](18-room-hub-chat/) | — | 10 clients → one chat hub; app fan-out |
+| [19-room-hub-media](19-room-hub-media/) | — | 10 clients → one frame hub (SFU-shaped) |
 
 ## Run all
 
 ```bash
 uv sync
-for d in demo/0{1..9}-*/ demo/1{0..7}-*/; do
+for d in demo/0{1..9}-*/ demo/1{0..9}-*/; do
   echo ">>> $d"
   if [[ "$d" == *06-tun* || "$d" == *13-rtp* ]]; then ALLOW_SKIP=1 "$d/run.sh"; else "$d/run.sh"; fi
 done

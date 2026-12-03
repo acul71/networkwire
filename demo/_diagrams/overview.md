@@ -16,4 +16,6 @@ flowchart LR
   d14 --> d15["15 httpx nw"]
   d15 --> d16["16 stdio pipeline"]
   d16 --> d17["17 max-bytes"]
+  d17 --> d18["18 room hub chat"]
+  d18 --> d19["19 room hub media"]
 ```

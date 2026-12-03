@@ -161,6 +161,33 @@ nwctl --ipc "${IPC_AGENT}" tap "${LINK_ID}" --filter max-bytes --max-bytes 10485
 | Relay | demo `03` | IONOS hop |
 | MCP | demo `14` | pi + `nw-mcp` |
 | AuthZ | demo `10` / trust modes | allowlist/strict on WAN |
+| Room hub N→1 | demos `18` / `19` (N=10) | next section |
+
+## Next: room hub over relay
+
+Local dry-runs: [demo/18-room-hub-chat](../demo/18-room-hub-chat/) and [demo/19-room-hub-media](../demo/19-room-hub-media/). Same pattern on WAN — placeholders only:
+
+1. On the **provider** (next to the room process), expose instead of (or in addition to) Strata:
+
+```bash
+# room_server.py / frame_hub.py already listening on 127.0.0.1:ROOM_PORT
+nwctl --ipc "${IPC_PROVIDER}" expose \
+  --name room-chat \
+  --driver tcp-out \
+  --target "127.0.0.1:${ROOM_PORT}" --json
+# or: --name room-media …
+```
+
+2. On each **agent** laptop (or process), up to ~10 clients:
+
+```bash
+networkwired --ipc "${IPC_AGENT}" … --relay "${RELAY_MULTIADDR}" --dial-via-relay --no-mdns
+nwctl --ipc "${IPC_AGENT}" link "${PEER_PROVIDER}:room-chat" --local tcp:127.0.0.1:0 --json
+```
+
+3. Point chat/frame clients at each agent’s `local_endpoint`. Scale toward 10 when the relay path is green.
+
+Optional later: LiveKit (or similar) behind `expose` instead of `frame_hub.py`; py-libp2p WebRTC as underlay is separate from this hub.
 
 ## Do not put in git
 
