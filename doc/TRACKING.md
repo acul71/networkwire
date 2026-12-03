@@ -31,11 +31,12 @@
 ## Smokes
 
 ```bash
-uv sync
+uv sync   # keeps pytest via [tool.uv] default-groups = ["dev"]
 ./scripts/smoke-local.sh
 ./scripts/smoke-discovery.sh
 ./scripts/smoke-relay-local.sh
 ./scripts/smoke-udp.sh
+uv run pytest
 ```
 
 UI: `networkwired --ui-port 8787` then open `http://127.0.0.1:8787/`.

@@ -19,13 +19,15 @@ nwctl --ipc /tmp/nw-a.sock dial '<multiaddr from B>' --json
 nwctl --ipc /tmp/nw-a.sock link '<peerB>:echo' --local tcp:127.0.0.1:0 --json
 ```
 
-Smokes:
+Smokes / tests:
 
 ```bash
+uv sync
 ./scripts/smoke-local.sh
 ./scripts/smoke-discovery.sh   # GossipSub find-ports
 ./scripts/smoke-relay-local.sh # Circuit Relay v2 3-process
 ./scripts/smoke-udp.sh         # udp-out expose
+uv run pytest
 ```
 
 ```bash

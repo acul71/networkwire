@@ -19,6 +19,12 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest>=8.0", "pytest-trio>=0.8"]
 
+[dependency-groups]
+dev = ["pytest>=8.0", "pytest-trio>=0.8"]
+
+[tool.uv]
+default-groups = ["dev"]
+
 [project.scripts]
 networkwired = "networkwire.daemon:main"
 nwctl = "networkwire.cli:app"

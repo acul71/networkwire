@@ -1142,6 +1142,12 @@ dev = [
     { name = "pytest-trio" },
 ]
 
+[package.dev-dependencies]
+dev = [
+    { name = "pytest" },
+    { name = "pytest-trio" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "libp2p", specifier = ">=0.8.3" },
@@ -1152,6 +1158,12 @@ requires-dist = [
     { name = "typer", specifier = ">=0.12" },
 ]
 provides-extras = ["dev"]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "pytest", specifier = ">=8.0" },
+    { name = "pytest-trio", specifier = ">=0.8" },
+]
 
 [[package]]
 name = "noiseprotocol"
