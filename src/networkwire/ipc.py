@@ -37,12 +37,14 @@ async def _write_json(stream: trio.SocketStream, obj: dict[str, Any]) -> None:
 
 async def handle_request(node: WireNode, req: dict[str, Any]) -> dict[str, Any]:
     method = str(req.get("method") or "")
-    params = req.get("params") or {}
-    if not isinstance(params, dict):
-        raise ValueError("params must be an object")
     req_id = req.get("id")
+    params = req.get("params") if "params" in req else {}
 
     try:
+        if params is None:
+            params = {}
+        if not isinstance(params, dict):
+            raise ValueError("params must be an object")
         if method == "info":
             result = node.info()
         elif method == "peers":

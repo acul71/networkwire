@@ -13,6 +13,9 @@ import trio
 
 logger = logging.getLogger("networkwire.ui")
 
+_MAX_HEADER = 65536
+_MAX_BODY = 1 << 20  # 1 MiB — reject malicious Content-Length
+
 
 def _read_index() -> bytes:
     try:
@@ -28,7 +31,7 @@ def _read_index() -> bytes:
 
 async def _read_http_request(stream: trio.SocketStream) -> tuple[str, str, bytes]:
     buf = b""
-    while b"\r\n\r\n" not in buf and len(buf) < 65536:
+    while b"\r\n\r\n" not in buf and len(buf) < _MAX_HEADER:
         chunk = await stream.receive_some(4096)
         if not chunk:
             break
@@ -40,9 +43,18 @@ async def _read_http_request(stream: trio.SocketStream) -> tuple[str, str, bytes
     content_length = 0
     for line in lines[1:]:
         if line.lower().startswith("content-length:"):
-            content_length = int(line.split(":", 1)[1].strip())
+            try:
+                content_length = int(line.split(":", 1)[1].strip())
+            except ValueError as err:
+                raise ValueError("invalid Content-Length") from err
+    if content_length < 0 or content_length > _MAX_BODY:
+        raise ValueError("Content-Length exceeds limit")
     while len(body) < content_length:
-        body += await stream.receive_some(content_length - len(body))
+        need = content_length - len(body)
+        chunk = await stream.receive_some(min(need, 65536))
+        if not chunk:
+            break
+        body += chunk
     return method, path, body
 
 
