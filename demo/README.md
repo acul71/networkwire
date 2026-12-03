@@ -1,0 +1,105 @@
+# NetworkWire demos
+
+Hands-on scenarios under `demo/<nn>-<name>/`. Each demo has its own `README.md` and a `run.sh` that writes a timestamped proof log under `logs/`.
+
+Shared helpers: [`_lib.sh`](_lib.sh).
+
+## Visual sketches (advertising)
+
+Open the interactive board (peer boxes `PC_1` / `PC_2`, port tags, living wires):
+
+**[sketches.html](sketches.html)** — open in a browser (`xdg-open demo/sketches.html`).
+
+README Mermaid blocks stay as optional **protocol timelines**; the HTML page is the simple cast-of-machines view.
+
+Each demo README may also open with a Mermaid **Sketch**. Canonical Mermaid sources live in [`_diagrams/`](_diagrams/). **Edit `_diagrams/` first**, then mirror into the demo `README.md` — GitHub cannot import fragments.
+
+## Suite overview
+
+Per-demo sketches use **`sequenceDiagram` timelines** (order of operations). The suite path below is the suggested run order only — not a traffic topology.
+
+```mermaid
+flowchart LR
+  d01["01 two-peer link"] --> d02["02 find-ports"]
+  d02 --> d03["03 relay circuit"]
+  d03 --> d04["04 scenes"]
+  d04 --> d05["05 UDP echo"]
+  d05 --> d06["06 TUN ping"]
+  d06 --> d07["07 SDK embed"]
+  d07 --> d08["08 filters tap"]
+  d08 --> d09["09 UI topology"]
+  d09 --> d10["10 authz ACL"]
+```
+
+Source: [`_diagrams/overview.md`](_diagrams/overview.md).
+
+## Diagrams
+
+| Demo | Fragment | Also in README |
+|---|---|---|
+| Suite path (01→10) | [`_diagrams/overview.md`](_diagrams/overview.md) | above |
+| 01 | [`_diagrams/01-two-peer-link.md`](_diagrams/01-two-peer-link.md) | [01-two-peer-link](01-two-peer-link/) |
+| 02 | [`_diagrams/02-discovery-find-ports.md`](_diagrams/02-discovery-find-ports.md) | [02-discovery-find-ports](02-discovery-find-ports/) |
+| 03 | [`_diagrams/03-relay-circuit.md`](_diagrams/03-relay-circuit.md) | [03-relay-circuit](03-relay-circuit/) |
+| 04 | [`_diagrams/04-scenes.md`](_diagrams/04-scenes.md) | [04-scenes](04-scenes/) |
+| 05 | [`_diagrams/05-udp-echo.md`](_diagrams/05-udp-echo.md) | [05-udp-echo](05-udp-echo/) |
+| 06 | [`_diagrams/06-tun-ping.md`](_diagrams/06-tun-ping.md) | [06-tun-ping](06-tun-ping/) |
+| 07 | [`_diagrams/07-sdk-embed.md`](_diagrams/07-sdk-embed.md) | [07-sdk-embed](07-sdk-embed/) |
+| 08 | [`_diagrams/08-filters-tap.md`](_diagrams/08-filters-tap.md) | [08-filters-tap](08-filters-tap/) |
+| 09 | [`_diagrams/09-ui-topology.md`](_diagrams/09-ui-topology.md) | [09-ui-topology](09-ui-topology/) |
+| 10 | [`_diagrams/10-authz-acl.md`](_diagrams/10-authz-acl.md) | [10-authz-acl](10-authz-acl/) |
+
+## Layout
+
+```text
+demo/
+  README.md
+  sketches.html          Peer-box advertising board (open in browser)
+  _diagrams/             Mermaid sources (mirror into demo READMEs)
+  _lib.sh
+  01-two-peer-link/          SP1 TCP splice
+  02-discovery-find-ports/   SP2 GossipSub find-ports
+  03-relay-circuit/          SP2 Circuit Relay v2
+  04-scenes/                 SP3 scene save/load
+  05-udp-echo/               SP4 UDP datagram round-trip
+  06-tun-ping/               SP5 TUN (or SKIP)
+  07-sdk-embed/              SP6 EmbeddableNode / asyncio bridge
+  08-filters-tap/            SP7 tap filter
+  09-ui-topology/            SP8 HTTP UI + /api/topology
+  10-authz-acl/              SP9 ACL + audit + sign
+```
+
+## Conventions
+
+| Item | Rule |
+|---|---|
+| Runner | `./demo/<name>/run.sh` from repo root |
+| Logs | `logs/<UTC-timestamp>/` — `RESULT.txt`, daemon logs, JSON snapshots |
+| Exit `0` | Claim proved (`PASS`) or documented `SKIP` (`ALLOW_SKIP=1` for TUN) |
+| Python | Repo `.venv` (`uv sync` first) |
+| Hold UI | `KEEP=1` where noted |
+
+## Index
+
+| Dir | SP | What it proves |
+|---|---|---|
+| [01-two-peer-link](01-two-peer-link/) | SP1 | dial → expose → TCP link → HTTP 200 |
+| [02-discovery-find-ports](02-discovery-find-ports/) | SP2 | `find-ports` sees remote name + HTTP 200 |
+| [03-relay-circuit](03-relay-circuit/) | SP2 | reserve + dial-via-relay → HTTP 200 |
+| [04-scenes](04-scenes/) | SP3 | scene-save/load restores exposes |
+| [05-udp-echo](05-udp-echo/) | SP4 | UDP payload round-trip via `udp-out` |
+| [06-tun-ping](06-tun-ping/) | SP5 | TUN open / expose (or `SKIP`) |
+| [07-sdk-embed](07-sdk-embed/) | SP6 | EmbeddableNode + asyncio bridge |
+| [08-filters-tap](08-filters-tap/) | SP7 | tap file non-empty + HTTP 200 |
+| [09-ui-topology](09-ui-topology/) | SP8 | UI HTML + topology API lists peer |
+| [10-authz-acl](10-authz-acl/) | SP9 | ACL deny/allow + audit + sign/verify |
+
+## Run all
+
+```bash
+uv sync
+for d in demo/0{1..9}-*/ demo/10-*/; do
+  echo ">>> $d"
+  if [[ "$d" == *06-tun* ]]; then ALLOW_SKIP=1 "$d/run.sh"; else "$d/run.sh"; fi
+done
+```

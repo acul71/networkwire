@@ -82,6 +82,12 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=None,
         help="Append-only JSONL audit log path (SP9)",
     )
+    p.add_argument(
+        "--scenes-dir",
+        type=Path,
+        default=None,
+        help="Directory for SP3 scene JSON files (default: ~/.config/networkwire/scenes)",
+    )
     p.add_argument("-v", "--verbose", action="store_true")
     return p.parse_args(argv)
 
@@ -128,6 +134,8 @@ async def _async_main(args: argparse.Namespace) -> None:
         dial_via_relay=dial_via,
         audit_path=args.audit_log,
     )
+    if args.scenes_dir is not None:
+        cfg.scenes_dir = args.scenes_dir
     node = WireNode(cfg)
 
     async with trio.open_nursery() as nursery:

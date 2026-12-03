@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>NetworkWire — demo sketches</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=IBM+Plex+Mono:wght@400;500;600&family=Sora:wght@400;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --ink: #1a2332;
+      --mute: #5c6b7a;
+      --paper: #e8eef2;
+      --paper2: #d5e0e8;
+      --card: #f7fafc;
+      --line: #2a3a4a;
+      --wire: #0e7c86;
+      --wire-dim: #7aa8ae;
+      --ok: #1f7a4c;
+      --warn: #9a5b12;
+      --deny: #a12c3b;
+      --tag: #243447;
+      --glow: rgba(14, 124, 134, 0.35);
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; }
+    body {
+      font-family: "Sora", system-ui, sans-serif;
+      color: var(--ink);
+      background:
+        radial-gradient(ellipse 80% 50% at 10% -10%, #c5d8e4 0%, transparent 55%),
+        radial-gradient(ellipse 60% 40% at 100% 0%, #b8cfd0 0%, transparent 45%),
+        linear-gradient(165deg, var(--paper), var(--paper2));
+      background-attachment: fixed;
+    }
+    .grid-bg {
+      position: fixed; inset: 0; pointer-events: none; opacity: 0.35;
+      background-image:
+        linear-gradient(rgba(26,35,50,0.06) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(26,35,50,0.06) 1px, transparent 1px);
+      background-size: 28px 28px;
+      mask-image: radial-gradient(ellipse at center, black 30%, transparent 75%);
+    }
+    header {
+      max-width: 1100px; margin: 0 auto; padding: 2rem 1.25rem 0.75rem;
+    }
+    header h1 {
+      font-family: "Fraunces", Georgia, serif;
+      font-weight: 700; font-size: clamp(1.8rem, 4vw, 2.6rem);
+      margin: 0 0 0.35rem; letter-spacing: -0.02em;
+    }
+    header p { margin: 0; color: var(--mute); max-width: 36rem; line-height: 1.45; }
+    .tabs {
+      max-width: 1100px; margin: 0 auto; padding: 1rem 1.25rem 0;
+      display: flex; flex-wrap: wrap; gap: 0.45rem;
+    }
+    .tabs button {
+      font: 500 0.72rem/1 "IBM Plex Mono", ui-monospace, monospace;
+      letter-spacing: 0.04em; text-transform: uppercase;
+      border: 1.5px solid var(--line); background: transparent; color: var(--ink);
+      padding: 0.45rem 0.65rem; cursor: pointer; border-radius: 2px;
+      transition: background 0.2s, color 0.2s, transform 0.15s;
+    }
+    .tabs button:hover { background: rgba(26,35,50,0.06); }
+    .tabs button.active {
+      background: var(--ink); color: var(--card);
+      box-shadow: 3px 3px 0 var(--wire);
+    }
+    main {
+      max-width: 1100px; margin: 0 auto; padding: 1rem 1.25rem 3rem;
+    }
+    .stage-wrap {
+      position: relative;
+      border: 2px solid var(--line);
+      background: var(--card);
+      border-radius: 4px;
+      box-shadow: 6px 6px 0 rgba(26,35,50,0.12);
+      overflow: hidden;
+      min-height: 420px;
+    }
+    .caption {
+      display: flex; flex-wrap: wrap; gap: 0.75rem 1.25rem; align-items: baseline;
+      padding: 0.9rem 1.1rem; border-bottom: 1.5px dashed rgba(26,35,50,0.25);
+      background: rgba(14,124,134,0.06);
+    }
+    .caption .id {
+      font: 600 0.75rem/1 "IBM Plex Mono", monospace;
+      color: var(--wire); letter-spacing: 0.06em;
+    }
+    .caption h2 {
+      font-family: "Fraunces", Georgia, serif;
+      font-size: 1.15rem; margin: 0; font-weight: 500;
+    }
+    .caption .blurb { width: 100%; margin: 0; color: var(--mute); font-size: 0.92rem; }
+    .stage {
+      position: relative;
+      display: grid;
+      grid-template-columns: repeat(12, 1fr);
+      gap: 1rem;
+      padding: 1.5rem 1.25rem 2rem;
+      min-height: 340px;
+      align-items: center;
+    }
+    svg.wires {
+      position: absolute; inset: 0; width: 100%; height: 100%;
+      pointer-events: none; z-index: 1;
+    }
+    .wire-path {
+      fill: none; stroke: var(--wire); stroke-width: 2.5;
+      stroke-linecap: round; stroke-dasharray: 8 7;
+      animation: dash 1.1s linear infinite;
+    }
+    .wire-path.dim { stroke: var(--wire-dim); stroke-width: 2; animation: none; stroke-dasharray: 4 6; }
+    .wire-path.deny { stroke: var(--deny); }
+    .wire-path.ok { stroke: var(--ok); }
+    @keyframes dash { to { stroke-dashoffset: -30; } }
+    .pc {
+      position: relative; z-index: 2;
+      background: linear-gradient(180deg, #fff 0%, #eef3f7 100%);
+      border: 2px solid var(--line);
+      border-radius: 6px;
+      padding: 0.75rem 0.85rem 0.9rem;
+      box-shadow: 4px 4px 0 rgba(26,35,50,0.1);
+      transition: transform 0.25s ease, box-shadow 0.25s ease;
+    }
+    .pc:hover { transform: translateY(-2px); box-shadow: 5px 7px 0 rgba(26,35,50,0.12); }
+    .pc .badge {
+      display: inline-block;
+      font: 600 0.68rem/1 "IBM Plex Mono", monospace;
+      letter-spacing: 0.08em;
+      background: var(--tag); color: #e8f0f5;
+      padding: 0.28rem 0.45rem; border-radius: 2px; margin-bottom: 0.45rem;
+    }
+    .pc .badge.relay { background: #5a3d1a; }
+    .pc .badge.app { background: #1a4d3a; }
+    .pc .badge.browser { background: #1e3a5f; }
+    .pc .name {
+      font-family: "Fraunces", Georgia, serif;
+      font-size: 1.05rem; margin: 0 0 0.35rem; font-weight: 500;
+    }
+    .pc .meta { font: 400 0.72rem/1.35 "IBM Plex Mono", monospace; color: var(--mute); }
+    .tags { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.55rem; }
+    .tag {
+      font: 500 0.65rem/1 "IBM Plex Mono", monospace;
+      border: 1px solid rgba(26,35,50,0.35);
+      padding: 0.22rem 0.4rem; border-radius: 999px; color: var(--ink);
+      background: rgba(255,255,255,0.7);
+    }
+    .tag.port { border-color: var(--wire); color: #0a555c; }
+    .tag.ok { border-color: var(--ok); color: var(--ok); }
+    .tag.deny { border-color: var(--deny); color: var(--deny); }
+    .tag.warn { border-color: var(--warn); color: var(--warn); }
+    .col-3 { grid-column: span 3; }
+    .col-4 { grid-column: span 4; }
+    .col-5 { grid-column: span 5; }
+    .col-6 { grid-column: span 6; }
+    .legend {
+      margin-top: 0.85rem; font: 400 0.75rem/1.4 "IBM Plex Mono", monospace; color: var(--mute);
+      display: flex; flex-wrap: wrap; gap: 0.75rem 1.25rem;
+    }
+    .legend span::before {
+      content: ""; display: inline-block; width: 1.1rem; height: 0;
+      border-top: 2.5px dashed var(--wire); vertical-align: middle; margin-right: 0.35rem;
+    }
+    .legend .dim::before { border-color: var(--wire-dim); }
+    footer {
+      max-width: 1100px; margin: 0 auto; padding: 0 1.25rem 2.5rem;
+      font-size: 0.8rem; color: var(--mute);
+    }
+    footer a { color: var(--wire); }
+    @media (max-width: 720px) {
+      .stage { grid-template-columns: 1fr; }
+      .col-3, .col-4, .col-5, .col-6 { grid-column: span 1; }
+      svg.wires { display: none; }
+      .stage-wrap::after {
+        content: "wires hidden on narrow screens — boxes still show the cast";
+        display: block; padding: 0 1rem 1rem; font: 400 0.7rem/1.3 "IBM Plex Mono", monospace; color: var(--mute);
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="grid-bg" aria-hidden="true"></div>
+  <header>
+    <h1>NetworkWire sketches</h1>
+    <p>Advertising-style view of the demos: machines in boxes, ports as tags, a living wire between them — not a protocol trace.</p>
+  </header>
+  <nav class="tabs" id="tabs" aria-label="Demos"></nav>
+  <main>
+    <div class="stage-wrap">
+      <div class="caption">
+        <span class="id" id="cap-id">01</span>
+        <h2 id="cap-title">Two-peer link</h2>
+        <p class="blurb" id="cap-blurb"></p>
+      </div>
+      <div class="stage" id="stage">
+        <svg class="wires" id="wires" aria-hidden="true"></svg>
+      </div>
+    </div>
+    <div class="legend">
+      <span>active patch</span>
+      <span class="dim">background / optional</span>
+    </div>
+  </main>
+  <footer>
+    Open this file in a browser: <code>demo/sketches.html</code> · runners live under each <a href="README.md">demo/</a> folder · Mermaid timelines remain in READMEs for protocol detail.
+  </footer>
+  <script>
+    const demos = [
+      {
+        id: "01",
+        title: "Two-peer link",
+        blurb: "Two PCs on the desk. PC_2 hosts a tiny HTTP service; PC_1 dials, patches a local port, and curl talks through the wire.",
+        boxes: [
+          { id: "pc1", badge: "PC_1", badgeClass: "", name: "Agent laptop", meta: "peer-a · manual dial", tags: ["nwctl", "curl", { t: "tcp:local", c: "port" }], col: "col-4" },
+          { id: "pc2", badge: "PC_2", badgeClass: "", name: "Provider desk", meta: "peer-b · expose", tags: [{ t: "echo-http", c: "port" }, "http.server", { t: "HTTP 200", c: "ok" }], col: "col-4" },
+        ],
+        wires: [["pc1", "pc2", ""]],
+      },
+      {
+        id: "02",
+        title: "Find ports",
+        blurb: "Same two PCs — after dial, PC_1 discovers PC_2’s named port on the mesh, then patches it.",
+        boxes: [
+          { id: "pc1", badge: "PC_1", name: "Agent laptop", meta: "find-ports · remote-only", tags: ["GossipSub", { t: "llama-api?", c: "port" }], col: "col-4" },
+          { id: "mesh", badge: "MESH", badgeClass: "relay", name: "Topology chatter", meta: "advertise ports", tags: ["topic /topology/v1"], col: "col-4" },
+          { id: "pc2", badge: "PC_2", name: "Provider desk", meta: "tagged expose", tags: [{ t: "llama-api", c: "port" }, "agent", "llm"], col: "col-4" },
+        ],
+        wires: [["pc2", "mesh", "dim"], ["mesh", "pc1", ""], ["pc1", "pc2", ""]],
+      },
+      {
+        id: "03",
+        title: "Relay hop",
+        blurb: "Three boxes: a relay in the middle. PC_1 reaches PC_2’s service through the circuit — still one HTTP 200 on the far side.",
+        boxes: [
+          { id: "pc1", badge: "PC_1", name: "Client", meta: "dial-via-relay", tags: ["circuit client"], col: "col-4" },
+          { id: "relay", badge: "RELAY", badgeClass: "relay", name: "Hop box", meta: "Circuit Relay v2", tags: ["reserve", "p2p-circuit"], col: "col-4" },
+          { id: "pc2", badge: "PC_2", name: "Provider", meta: "reserve on relay", tags: [{ t: "echo-http", c: "port" }, { t: "HTTP 200", c: "ok" }], col: "col-4" },
+        ],
+        wires: [["pc1", "relay", ""], ["relay", "pc2", ""]],
+      },
+      {
+        id: "04",
+        title: "Scenes",
+        blurb: "One PC remembers its patch layout. Save → reboot the daemon → load — the named port is back.",
+        boxes: [
+          { id: "pc1", badge: "PC_1", name: "Lab machine", meta: "scene lab", tags: [{ t: "svc-a", c: "port" }, "scene-save", "scene-load"], col: "col-6" },
+          { id: "disk", badge: "DISK", badgeClass: "app", name: "Scene store", meta: "JSON on disk", tags: ["lab.json", { t: "restored", c: "ok" }], col: "col-6" },
+        ],
+        wires: [["pc1", "disk", ""], ["disk", "pc1", "dim"]],
+      },
+      {
+        id: "05",
+        title: "UDP echo",
+        blurb: "PC_1 throws a datagram at a local UDP bind; PC_2’s udp-out bounces it off a tiny echo — same bytes back.",
+        boxes: [
+          { id: "pc1", badge: "PC_1", name: "Sender", meta: "udp:local bind", tags: [{ t: "datagram", c: "port" }, "payload"], col: "col-4" },
+          { id: "pc2", badge: "PC_2", name: "Provider", meta: "udp-out", tags: [{ t: "udp-echo", c: "port" }], col: "col-4" },
+          { id: "echo", badge: "APP", badgeClass: "app", name: "UDP echo", meta: "127.0.0.1", tags: [{ t: "echo OK", c: "ok" }], col: "col-4" },
+        ],
+        wires: [["pc1", "pc2", ""], ["pc2", "echo", ""], ["echo", "pc1", "dim"]],
+      },
+      {
+        id: "06",
+        title: "TUN box",
+        blurb: "Privileged PC opens a virtual NIC. No CAP_NET_ADMIN? The sketch stops at SKIP — honest ops sticker.",
+        boxes: [
+          { id: "pc1", badge: "PC_1", name: "Mesh node", meta: "dial peer", tags: ["link"], col: "col-4" },
+          { id: "pc2", badge: "PC_2", name: "TUN host", meta: "needs CAP_NET_ADMIN", tags: [{ t: "tun-out", c: "port" }, { t: "nw0", c: "warn" }, { t: "or SKIP", c: "warn" }], col: "col-4" },
+          { id: "tun", badge: "NIC", badgeClass: "app", name: "Virtual TUN", meta: "/dev/net/tun", tags: ["L3 packets"], col: "col-4" },
+        ],
+        wires: [["pc1", "pc2", "dim"], ["pc2", "tun", ""]],
+      },
+      {
+        id: "07",
+        title: "SDK in one box",
+        blurb: "No second PC — one process with in/out ports and a tiny asyncio bridge. Lab-on-a-desk.",
+        boxes: [
+          { id: "pc1", badge: "PC_1", name: "Dev machine", meta: "EmbeddableNode", tags: [{ t: "in", c: "port" }, { t: "out", c: "port" }, "asyncio bridge", { t: "hello sdk", c: "ok" }], col: "col-6" },
+          { id: "code", badge: "APP", badgeClass: "app", name: "probe.py", meta: "in-process only", tags: ["trio", "asyncio"], col: "col-6" },
+        ],
+        wires: [["pc1", "code", ""], ["code", "pc1", ""]],
+      },
+      {
+        id: "08",
+        title: "Tap on the wire",
+        blurb: "Same two-PC splice as demo 01, plus a tap jar on PC_1 that catches bytes while HTTP still returns 200.",
+        boxes: [
+          { id: "pc1", badge: "PC_1", name: "Agent laptop", meta: "filter tap", tags: ["curl", { t: "tap.bin", c: "port" }, { t: "bytes > 0", c: "ok" }], col: "col-4" },
+          { id: "pc2", badge: "PC_2", name: "Provider", meta: "echo-http", tags: [{ t: "HTTP 200", c: "ok" }], col: "col-4" },
+          { id: "tap", badge: "TAP", badgeClass: "app", name: "Capture file", meta: "inline DSP", tags: ["nwctl tap"], col: "col-4" },
+        ],
+        wires: [["pc1", "pc2", ""], ["pc1", "tap", ""]],
+      },
+      {
+        id: "09",
+        title: "Patchbay UI",
+        blurb: "Browser looks at PC_1’s little control panel and sees PC_2 show up in the peer list.",
+        boxes: [
+          { id: "br", badge: "UI", badgeClass: "browser", name: "Browser", meta: "HTML + /api/topology", tags: ["poll 1.5s"], col: "col-4" },
+          { id: "pc1", badge: "PC_1", name: "UI host", meta: "--ui-port", tags: ["topology JSON"], col: "col-4" },
+          { id: "pc2", badge: "PC_2", name: "Remote peer", meta: "after dial", tags: [{ t: "listed", c: "ok" }, { t: "echo-http", c: "port" }], col: "col-4" },
+        ],
+        wires: [["br", "pc1", ""], ["pc1", "pc2", ""]],
+      },
+      {
+        id: "10",
+        title: "ACL gate",
+        blurb: "PC_2 puts a guest list on the port. Wrong peer → door shut. Right peer → HTTP 200 and an audit stamp.",
+        boxes: [
+          { id: "pc1", badge: "PC_1", name: "Caller", meta: "link attempts", tags: [{ t: "deny → reset", c: "deny" }, { t: "allow → 200", c: "ok" }], col: "col-4" },
+          { id: "pc2", badge: "PC_2", name: "Guarded host", meta: "acl-set · audit", tags: [{ t: "secret", c: "port" }, "sign/verify"], col: "col-4" },
+          { id: "acl", badge: "ACL", badgeClass: "relay", name: "Allow list", meta: "per-port peers", tags: [{ t: "deny_link", c: "deny" }, { t: "accept_link", c: "ok" }], col: "col-4" },
+        ],
+        wires: [["pc1", "pc2", ""], ["pc2", "acl", "dim"], ["acl", "pc2", ""]],
+      },
+    ];
+
+    const tabs = document.getElementById("tabs");
+    const stage = document.getElementById("stage");
+    const wiresSvg = document.getElementById("wires");
+
+    demos.forEach((d, i) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = d.id + " " + d.title.split(" ")[0].toLowerCase();
+      b.dataset.i = String(i);
+      if (i === 0) b.classList.add("active");
+      b.addEventListener("click", () => show(i));
+      tabs.appendChild(b);
+    });
+
+    function tagEl(t) {
+      const s = document.createElement("span");
+      if (typeof t === "string") { s.className = "tag"; s.textContent = t; }
+      else { s.className = "tag " + (t.c || ""); s.textContent = t.t; }
+      return s;
+    }
+
+    function show(i) {
+      const d = demos[i];
+      tabs.querySelectorAll("button").forEach((b, j) => b.classList.toggle("active", j === i));
+      document.getElementById("cap-id").textContent = d.id;
+      document.getElementById("cap-title").textContent = d.title;
+      document.getElementById("cap-blurb").textContent = d.blurb;
+
+      stage.querySelectorAll(".pc").forEach((n) => n.remove());
+      wiresSvg.innerHTML = "";
+
+      d.boxes.forEach((box) => {
+        const el = document.createElement("article");
+        el.className = "pc " + (box.col || "col-4");
+        el.id = "box-" + box.id;
+        el.innerHTML =
+          '<span class="badge ' + (box.badgeClass || "") + '">' + box.badge + "</span>" +
+          '<p class="name">' + box.name + "</p>" +
+          '<div class="meta">' + box.meta + "</div>";
+        const tags = document.createElement("div");
+        tags.className = "tags";
+        (box.tags || []).forEach((t) => tags.appendChild(tagEl(t)));
+        el.appendChild(tags);
+        stage.appendChild(el);
+      });
+
+      requestAnimationFrame(() => drawWires(d));
+    }
+
+    function anchor(el, side) {
+      const sr = stage.getBoundingClientRect();
+      const r = el.getBoundingClientRect();
+      const y = r.top + r.height / 2 - sr.top;
+      const x = side === "left" ? r.left - sr.left : r.right - sr.left;
+      return { x, y };
+    }
+
+    function drawWires(d) {
+      const sr = stage.getBoundingClientRect();
+      wiresSvg.setAttribute("viewBox", `0 0 ${sr.width} ${sr.height}`);
+      wiresSvg.innerHTML = "";
+      d.wires.forEach(([a, b, cls], idx) => {
+        const ea = document.getElementById("box-" + a);
+        const eb = document.getElementById("box-" + b);
+        if (!ea || !eb) return;
+        const ra = ea.getBoundingClientRect();
+        const rb = eb.getBoundingClientRect();
+        const leftFirst = ra.left <= rb.left;
+        const from = anchor(leftFirst ? ea : eb, "right");
+        const to = anchor(leftFirst ? eb : ea, "left");
+        // keep direction a→b visually by swapping path ends if needed
+        let p1 = anchor(ea, ra.left < rb.left ? "right" : "left");
+        let p2 = anchor(eb, ra.left < rb.left ? "left" : "right");
+        if (Math.abs(ra.left - rb.left) < 40) {
+          p1 = { x: ra.left + ra.width / 2 - sr.left, y: ra.bottom - sr.top };
+          p2 = { x: rb.left + rb.width / 2 - sr.left, y: rb.top - sr.top };
+        }
+        const mx = (p1.x + p2.x) / 2;
+        const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        path.setAttribute("d", `M ${p1.x} ${p1.y} C ${mx} ${p1.y}, ${mx} ${p2.y}, ${p2.x} ${p2.y}`);
+        path.setAttribute("class", "wire-path " + (cls || ""));
+        path.style.animationDelay = idx * 0.12 + "s";
+        wiresSvg.appendChild(path);
+      });
+    }
+
+    window.addEventListener("resize", () => {
+      const i = [...tabs.querySelectorAll("button")].findIndex((b) => b.classList.contains("active"));
+      if (i >= 0) drawWires(demos[i]);
+    });
+
+    show(0);
+  </script>
+</body>
+</html>

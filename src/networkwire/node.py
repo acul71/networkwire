@@ -76,9 +76,17 @@ def _parse_host_port(target: str) -> tuple[str, int]:
     return host, int(port_s)
 
 
-def _parse_local_bind(spec: str) -> tuple[str, int]:
-    s = spec[4:] if spec.startswith("tcp:") else spec
-    return _parse_host_port(s)
+def _parse_local_bind(spec: str) -> tuple[str, str, int]:
+    """Return (scheme, host, port) where scheme is tcp|udp."""
+    scheme = "tcp"
+    s = spec
+    if spec.startswith("tcp:"):
+        s = spec[4:]
+    elif spec.startswith("udp:"):
+        scheme = "udp"
+        s = spec[4:]
+    host, port = _parse_host_port(s)
+    return scheme, host, port
 
 
 @dataclass
@@ -89,12 +97,15 @@ class ActiveLink:
     local_host: str
     local_port: int
     status: str = "listening"
+    local_scheme: str = "tcp"
+    media_type: str = "tcp/stream"
     cancel_scope: trio.CancelScope | None = field(default=None, repr=False)
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "link_id": self.link_id,
             "local_endpoint": f"{self.local_host}:{self.local_port}",
+            "local_scheme": self.local_scheme,
             "remote_peer": self.remote_peer,
             "remote_port": self.remote_port,
             "status": self.status,
@@ -436,31 +447,62 @@ class WireNode:
         if not self.allowlist.allows(remote_peer):
             raise PermissionError(f"peer {remote_peer} not allowlisted")
         await self._ensure_connected(remote_peer, via_relay=self._dial_via_relay)
-        host, port = _parse_local_bind(local_bind)
+        scheme, host, port = _parse_local_bind(local_bind)
         link_id = link_id or f"lnk-{uuid.uuid4().hex[:8]}"
         if link_id in self._links:
             raise ValueError(f"link_id already exists: {link_id}")
 
-        listeners = await trio.open_tcp_listeners(port, host=host)
-        sockname = listeners[0].socket.getsockname()
-        bound_host, bound_port = sockname[0], sockname[1]
+        media = "application/udp" if scheme == "udp" else "tcp/stream"
+        # Prefer advertised remote media when known
+        for hit in self.find_ports(name=remote_port, include_local=False):
+            if hit.get("peer_id") == remote_peer and hit.get("media_type"):
+                media = str(hit["media_type"])
+                break
+        else:
+            # local cache of own knowledge after dial may still list ports empty;
+            # udp links default to matching udp-out expose media (CLI default tcp/stream)
+            if scheme == "udp":
+                media = "tcp/stream"
 
-        active = ActiveLink(
-            link_id=link_id,
-            remote_peer=remote_peer,
-            remote_port=remote_port,
-            local_host=str(bound_host),
-            local_port=int(bound_port),
-            status="listening",
-        )
-        self._links[link_id] = active
-        self._nursery.start_soon(self._start_link_listener, active, listeners)
+        if scheme == "udp":
+            sock = trio.socket.socket(trio.socket.AF_INET, trio.socket.SOCK_DGRAM)
+            await sock.bind((host, port))
+            bound_host, bound_port = sock.getsockname()[:2]
+            active = ActiveLink(
+                link_id=link_id,
+                remote_peer=remote_peer,
+                remote_port=remote_port,
+                local_host=str(bound_host),
+                local_port=int(bound_port),
+                status="listening",
+                local_scheme="udp",
+                media_type=media,
+            )
+            self._links[link_id] = active
+            self._nursery.start_soon(self._start_udp_link, active, sock)
+        else:
+            listeners = await trio.open_tcp_listeners(port, host=host)
+            sockname = listeners[0].socket.getsockname()
+            bound_host, bound_port = sockname[0], sockname[1]
+            active = ActiveLink(
+                link_id=link_id,
+                remote_peer=remote_peer,
+                remote_port=remote_port,
+                local_host=str(bound_host),
+                local_port=int(bound_port),
+                status="listening",
+                local_scheme="tcp",
+                media_type=media,
+            )
+            self._links[link_id] = active
+            self._nursery.start_soon(self._start_link_listener, active, listeners)
+
         self.audit.record(
             "link",
             link_id=link_id,
             remote_peer=remote_peer,
             remote_port=remote_port,
-            local=f"{bound_host}:{bound_port}",
+            local=f"{scheme}:{bound_host}:{bound_port}",
         )
         await self._publish_topology()
         return active
@@ -506,7 +548,7 @@ class WireNode:
                     "link_id": link.link_id,
                     "src_port": "tcp-in:ephemeral",
                     "dst_port": link.remote_port,
-                    "media_type": "tcp/stream",
+                    "media_type": link.media_type or "tcp/stream",
                 },
             )
             resp = await read_link_response(stream)
@@ -526,6 +568,89 @@ class WireNode:
             if stream is not None:
                 with trio.move_on_after(1):
                     await stream.close()
+
+    async def _start_udp_link(
+        self, link: ActiveLink, sock: trio.socket.SocketType
+    ) -> None:
+        """Client UDP: open one data stream and splice datagrams <-> length-prefixed."""
+        assert self._host is not None
+        stream: INetStream | None = None
+        try:
+            async with trio.open_nursery() as nursery:
+                link.cancel_scope = nursery.cancel_scope
+                await self._ensure_connected(
+                    link.remote_peer, via_relay=self._dial_via_relay
+                )
+                stream = await self._host.new_stream(
+                    self._pid(link.remote_peer), [DATA_PROTOCOL]
+                )
+                await send_link_request(
+                    stream,
+                    {
+                        "link_id": link.link_id,
+                        "src_port": "udp-in:ephemeral",
+                        "dst_port": link.remote_port,
+                        "media_type": link.media_type or "tcp/stream",
+                    },
+                )
+                resp = await read_link_response(stream)
+                if not resp.get("ok"):
+                    err = resp.get("error", "remote rejected link")
+                    logger.warning("remote udp link rejected: %s", err)
+                    link.status = "closed"
+                    return
+                link.status = "connected"
+                # First peer address sticky after first datagram; until then use
+                # 127.0.0.1:0 placeholder — splice waits on recvfrom.
+                peer_holder: list[tuple[str, int] | None] = [None]
+
+                async def udp_to_p2p() -> None:
+                    import struct
+
+                    hdr = struct.Struct(">H")
+                    try:
+                        while True:
+                            data, addr = await sock.recvfrom(65535)
+                            peer_holder[0] = (addr[0], int(addr[1]))
+                            await stream.write(hdr.pack(len(data)) + data)
+                    except Exception:  # noqa: BLE001
+                        pass
+                    finally:
+                        with trio.move_on_after(1):
+                            await stream.close()
+
+                async def p2p_to_udp() -> None:
+                    import struct
+
+                    hdr = struct.Struct(">H")
+
+                    async def _read_exact(n: int) -> bytes:
+                        buf = bytearray()
+                        while len(buf) < n:
+                            chunk = await stream.read(n - len(buf))
+                            if not chunk:
+                                raise EOFError("udp frame truncated")
+                            buf.extend(chunk)
+                        return bytes(buf)
+
+                    try:
+                        while True:
+                            header = await _read_exact(2)
+                            (length,) = hdr.unpack(header)
+                            payload = await _read_exact(length) if length else b""
+                            dest = peer_holder[0]
+                            if dest is not None:
+                                await sock.sendto(payload, dest)
+                    except Exception:  # noqa: BLE001
+                        pass
+
+                nursery.start_soon(udp_to_p2p)
+                nursery.start_soon(p2p_to_udp)
+        finally:
+            sock.close()
+            cur = self._links.get(link.link_id)
+            if cur is link:
+                link.status = "closed"
 
     async def unlink(self, link_id: str) -> bool:
         link = self._links.pop(link_id, None)

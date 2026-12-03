@@ -3,7 +3,8 @@
 PipeWire-inspired peer-to-peer **service patchbay** on [py-libp2p](https://github.com/libp2p/py-libp2p).
 
 **Build order / status:** [doc/TRACKING.md](doc/TRACKING.md)  
-**Agent Mesh MVP design:** [doc/mvp_agent_mesh.md](doc/mvp_agent_mesh.md)
+**Agent Mesh MVP design:** [doc/mvp_agent_mesh.md](doc/mvp_agent_mesh.md)  
+**Demos (with proof logs):** [demo/README.md](demo/README.md)
 
 ## SP1 quick start
 

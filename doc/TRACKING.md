@@ -39,6 +39,16 @@ uv sync   # keeps pytest via [tool.uv] default-groups = ["dev"]
 uv run pytest
 ```
 
+## Demos
+
+SP-by-SP proof runners with timestamped logs: [demo/README.md](../demo/README.md) (`01`–`10`).
+
+```bash
+uv sync
+./demo/01-two-peer-link/run.sh
+# … see demo/README.md for the full suite / run-all loop
+```
+
 UI: `networkwired --ui-port 8787` then open `http://127.0.0.1:8787/`.
 
 ## Research clones
