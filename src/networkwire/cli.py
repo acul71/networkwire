@@ -226,6 +226,27 @@ def acl_set_cmd(
     )
 
 
+@app.command("grant")
+def grant_cmd(
+    ctx: typer.Context,
+    port_id: str = typer.Argument(...),
+    peer: str = typer.Option(..., "--peer", help="PeerID to grant"),
+    ttl_secs: float | None = typer.Option(
+        None, "--ttl", help="Optional grant lifetime in seconds"
+    ),
+    as_json: bool = typer.Option(True, "--json/--no-json"),
+) -> None:
+    """Grant a peer access to a port, optionally with TTL (SP9+)."""
+    _out(
+        _run(
+            ctx.obj["ipc"],
+            "grant",
+            {"port_id": port_id, "peer_id": peer, "ttl_secs": ttl_secs},
+        ),
+        as_json,
+    )
+
+
 @app.command("audit")
 def audit_cmd(
     ctx: typer.Context,

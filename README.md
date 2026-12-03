@@ -27,15 +27,19 @@ uv sync
 ./scripts/smoke-local.sh
 ./scripts/smoke-discovery.sh   # GossipSub find-ports
 ./scripts/smoke-relay-local.sh # Circuit Relay v2 3-process
-./scripts/smoke-udp.sh         # udp-out expose
+./scripts/smoke-udp.sh         # udp: round-trip
 uv run pytest
 ```
 
 ```bash
-networkwired --ui-port 8787   # SP8 patchbay UI
+networkwired --ui-port 8787   # SP8+ SVG/WS patchbay
+networkwired --trust-mode strict --trust-store ./trust.json --allowlist …
+nwctl grant secret --peer 12D3KooW... --ttl 3600
 nwctl scene-save lab          # SP3
 nwctl tap <link_id> --filter tap --path /tmp/nw.pcap  # SP7
 nwctl acl-set pg-staging --peer 12D3KooW...           # SP9
 ```
+
+Depth demos: [11-graph-ui](demo/11-graph-ui/), [12-dns-udp](demo/12-dns-udp/), [13-rtp-ffmpeg](demo/13-rtp-ffmpeg/) · Trust: [doc/trust_model.md](doc/trust_model.md) · UDP: [doc/udp_semantics.md](doc/udp_semantics.md)
 
 Connect modes: [doc/connect_modes.md](doc/connect_modes.md) · Tracker: [doc/TRACKING.md](doc/TRACKING.md)

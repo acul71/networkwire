@@ -23,3 +23,10 @@ Datagram apps (DNS, RTP/FFmpeg, MAVLink, LAN games) need local UDP ports patched
 ## Caution
 
 Reliable streams change UDP loss/latency behavior; do not over-promise “transparent UDP.”
+
+## Depth exit notes (SP4+)
+
+- `scripts/smoke-udp.sh` does a real `udp:` round-trip (aligned with demo 05)
+- DNS always-runnable: [`demo/12-dns-udp`](../../demo/12-dns-udp/)
+- FFmpeg when present (else `ALLOW_SKIP=1`): [`demo/13-rtp-ffmpeg`](../../demo/13-rtp-ffmpeg/)
+- Semantics: [udp_semantics.md](../udp_semantics.md)

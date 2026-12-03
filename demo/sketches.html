@@ -140,7 +140,29 @@
       font-size: 1.05rem; margin: 0 0 0.35rem; font-weight: 500;
     }
     .pc .meta { font: 400 0.72rem/1.35 "IBM Plex Mono", monospace; color: var(--mute); }
+    .local-apps {
+      margin-top: 0.65rem; display: grid; gap: 0.4rem;
+      padding-top: 0.55rem; border-top: 1.5px dashed rgba(26,35,50,0.2);
+    }
+    .local-apps .hint {
+      font: 500 0.62rem/1 "IBM Plex Mono", monospace;
+      letter-spacing: 0.06em; text-transform: uppercase; color: var(--mute);
+      margin-bottom: 0.1rem;
+    }
+    .app-on {
+      background: rgba(26, 77, 58, 0.06);
+      border: 1.5px solid rgba(26, 77, 58, 0.35);
+      border-radius: 4px;
+      padding: 0.45rem 0.55rem;
+    }
+    .app-on .badge { margin-bottom: 0.25rem; }
+    .app-on .name {
+      font-family: "Sora", system-ui, sans-serif;
+      font-size: 0.85rem; margin: 0 0 0.2rem; font-weight: 600;
+    }
+    .app-on .meta { font-size: 0.68rem; }
     .tags { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.55rem; }
+    .app-on .tags { margin-top: 0.35rem; }
     .tag {
       font: 500 0.65rem/1 "IBM Plex Mono", monospace;
       border: 1px solid rgba(26,35,50,0.35);
@@ -184,7 +206,7 @@
   <div class="grid-bg" aria-hidden="true"></div>
   <header>
     <h1>NetworkWire sketches</h1>
-    <p>Advertising-style view of the demos: machines in boxes, ports as tags, a living wire between them — not a protocol trace.</p>
+    <p>One box per machine, ports as tags, a living wire between peers. Inset APP strips are localhost processes on that PC — not extra machines.</p>
   </header>
   <nav class="tabs" id="tabs" aria-label="Demos"></nav>
   <main>
@@ -199,8 +221,9 @@
       </div>
     </div>
     <div class="legend">
-      <span>active patch</span>
+      <span>active patch (mesh)</span>
       <span class="dim">background / optional</span>
+      <span style="border:0">inset APP strip = process on that PC (localhost), not another machine</span>
     </div>
   </main>
   <footer>
@@ -211,10 +234,13 @@
       {
         id: "01",
         title: "Two-peer link",
-        blurb: "Two PCs on the desk. PC_2 hosts a tiny HTTP service; PC_1 dials, patches a local port, and curl talks through the wire.",
+        blurb: "Two PCs. On PC_2 a local http.server is exposed; PC_1 dials, patches a local port, and curl talks through the wire.",
         boxes: [
-          { id: "pc1", badge: "PC_1", badgeClass: "", name: "Agent laptop", meta: "peer-a · manual dial", tags: ["nwctl", "curl", { t: "tcp:local", c: "port" }], col: "col-4" },
-          { id: "pc2", badge: "PC_2", badgeClass: "", name: "Provider desk", meta: "peer-b · expose", tags: [{ t: "echo-http", c: "port" }, "http.server", { t: "HTTP 200", c: "ok" }], col: "col-4" },
+          { id: "pc1", badge: "PC_1", name: "Agent laptop", meta: "peer-a · manual dial", tags: ["nwctl", "curl", { t: "tcp:local", c: "port" }], col: "col-5" },
+          {
+            id: "pc2", badge: "PC_2", name: "Provider desk", meta: "peer-b · expose", tags: [{ t: "echo-http", c: "port" }], col: "col-5",
+            apps: [{ badge: "APP", badgeClass: "app", name: "http.server", meta: "on PC_2 · 127.0.0.1", tags: [{ t: "HTTP 200", c: "ok" }] }],
+          },
         ],
         wires: [["pc1", "pc2", ""]],
       },
@@ -224,7 +250,7 @@
         blurb: "Same two PCs — after dial, PC_1 discovers PC_2’s named port on the mesh, then patches it.",
         boxes: [
           { id: "pc1", badge: "PC_1", name: "Agent laptop", meta: "find-ports · remote-only", tags: ["GossipSub", { t: "llama-api?", c: "port" }], col: "col-4" },
-          { id: "mesh", badge: "MESH", badgeClass: "relay", name: "Topology chatter", meta: "advertise ports", tags: ["topic /topology/v1"], col: "col-4" },
+          { id: "mesh", badge: "MESH", badgeClass: "relay", name: "Topology chatter", meta: "not a PC — GossipSub topic", tags: ["topic /topology/v1"], col: "col-4" },
           { id: "pc2", badge: "PC_2", name: "Provider desk", meta: "tagged expose", tags: [{ t: "llama-api", c: "port" }, "agent", "llm"], col: "col-4" },
         ],
         wires: [["pc2", "mesh", "dim"], ["mesh", "pc1", ""], ["pc1", "pc2", ""]],
@@ -232,88 +258,150 @@
       {
         id: "03",
         title: "Relay hop",
-        blurb: "Three boxes: a relay in the middle. PC_1 reaches PC_2’s service through the circuit — still one HTTP 200 on the far side.",
+        blurb: "Three machines: a relay in the middle. PC_1 reaches PC_2’s local HTTP service through the circuit.",
         boxes: [
           { id: "pc1", badge: "PC_1", name: "Client", meta: "dial-via-relay", tags: ["circuit client"], col: "col-4" },
-          { id: "relay", badge: "RELAY", badgeClass: "relay", name: "Hop box", meta: "Circuit Relay v2", tags: ["reserve", "p2p-circuit"], col: "col-4" },
-          { id: "pc2", badge: "PC_2", name: "Provider", meta: "reserve on relay", tags: [{ t: "echo-http", c: "port" }, { t: "HTTP 200", c: "ok" }], col: "col-4" },
+          { id: "relay", badge: "RELAY", badgeClass: "relay", name: "Hop box", meta: "third machine · Circuit Relay v2", tags: ["reserve", "p2p-circuit"], col: "col-4" },
+          {
+            id: "pc2", badge: "PC_2", name: "Provider", meta: "reserve on relay", tags: [{ t: "echo-http", c: "port" }], col: "col-4",
+            apps: [{ badge: "APP", badgeClass: "app", name: "http.server", meta: "on PC_2 · 127.0.0.1", tags: [{ t: "HTTP 200", c: "ok" }] }],
+          },
         ],
         wires: [["pc1", "relay", ""], ["relay", "pc2", ""]],
       },
       {
         id: "04",
         title: "Scenes",
-        blurb: "One PC remembers its patch layout. Save → reboot the daemon → load — the named port is back.",
+        blurb: "One PC remembers its patch layout on local disk. Save → reboot daemon → load — the named port is back.",
         boxes: [
-          { id: "pc1", badge: "PC_1", name: "Lab machine", meta: "scene lab", tags: [{ t: "svc-a", c: "port" }, "scene-save", "scene-load"], col: "col-6" },
-          { id: "disk", badge: "DISK", badgeClass: "app", name: "Scene store", meta: "JSON on disk", tags: ["lab.json", { t: "restored", c: "ok" }], col: "col-6" },
+          {
+            id: "pc1", badge: "PC_1", name: "Lab machine", meta: "scene lab", tags: [{ t: "svc-a", c: "port" }, "scene-save", "scene-load"], col: "col-6",
+            apps: [{ badge: "DISK", badgeClass: "app", name: "Scene store", meta: "on PC_1 · JSON file", tags: ["lab.json", { t: "restored", c: "ok" }] }],
+          },
         ],
-        wires: [["pc1", "disk", ""], ["disk", "pc1", "dim"]],
+        wires: [],
       },
       {
         id: "05",
         title: "UDP echo",
-        blurb: "PC_1 throws a datagram at a local UDP bind; PC_2’s udp-out bounces it off a tiny echo — same bytes back.",
+        blurb: "PC_1 sends a datagram into its local udp: bind. On PC_2, udp-out forwards to a tiny echo process on that same machine (127.0.0.1) — same bytes back.",
         boxes: [
-          { id: "pc1", badge: "PC_1", name: "Sender", meta: "udp:local bind", tags: [{ t: "datagram", c: "port" }, "payload"], col: "col-4" },
-          { id: "pc2", badge: "PC_2", name: "Provider", meta: "udp-out", tags: [{ t: "udp-echo", c: "port" }], col: "col-4" },
-          { id: "echo", badge: "APP", badgeClass: "app", name: "UDP echo", meta: "127.0.0.1", tags: [{ t: "echo OK", c: "ok" }], col: "col-4" },
+          { id: "pc1", badge: "PC_1", name: "Sender", meta: "udp: local bind on PC_1", tags: [{ t: "datagram", c: "port" }, "payload"], col: "col-5" },
+          {
+            id: "pc2", badge: "PC_2", name: "Provider", meta: "udp-out expose", tags: [{ t: "udp-echo", c: "port" }], col: "col-5",
+            apps: [{ badge: "APP", badgeClass: "app", name: "UDP echo", meta: "runs on PC_2 · 127.0.0.1", tags: [{ t: "echo OK", c: "ok" }] }],
+          },
         ],
-        wires: [["pc1", "pc2", ""], ["pc2", "echo", ""], ["echo", "pc1", "dim"]],
+        wires: [["pc1", "pc2", ""]],
       },
       {
         id: "06",
         title: "TUN box",
-        blurb: "Privileged PC opens a virtual NIC. No CAP_NET_ADMIN? The sketch stops at SKIP — honest ops sticker.",
+        blurb: "On PC_2 the daemon opens a virtual NIC (/dev/net/tun). No CAP_NET_ADMIN? The sketch stops at SKIP.",
         boxes: [
-          { id: "pc1", badge: "PC_1", name: "Mesh node", meta: "dial peer", tags: ["link"], col: "col-4" },
-          { id: "pc2", badge: "PC_2", name: "TUN host", meta: "needs CAP_NET_ADMIN", tags: [{ t: "tun-out", c: "port" }, { t: "nw0", c: "warn" }, { t: "or SKIP", c: "warn" }], col: "col-4" },
-          { id: "tun", badge: "NIC", badgeClass: "app", name: "Virtual TUN", meta: "/dev/net/tun", tags: ["L3 packets"], col: "col-4" },
+          { id: "pc1", badge: "PC_1", name: "Mesh node", meta: "dial peer", tags: ["link"], col: "col-5" },
+          {
+            id: "pc2", badge: "PC_2", name: "TUN host", meta: "needs CAP_NET_ADMIN", tags: [{ t: "tun-out", c: "port" }, { t: "or SKIP", c: "warn" }], col: "col-5",
+            apps: [{ badge: "NIC", badgeClass: "app", name: "Virtual TUN", meta: "on PC_2 · /dev/net/tun", tags: [{ t: "nw0", c: "warn" }, "L3 packets"] }],
+          },
         ],
-        wires: [["pc1", "pc2", "dim"], ["pc2", "tun", ""]],
+        wires: [["pc1", "pc2", "dim"]],
       },
       {
         id: "07",
         title: "SDK in one box",
-        blurb: "No second PC — one process with in/out ports and a tiny asyncio bridge. Lab-on-a-desk.",
+        blurb: "No second PC — one machine, one process: EmbeddableNode plus a tiny asyncio probe in the same Python runtime.",
         boxes: [
-          { id: "pc1", badge: "PC_1", name: "Dev machine", meta: "EmbeddableNode", tags: [{ t: "in", c: "port" }, { t: "out", c: "port" }, "asyncio bridge", { t: "hello sdk", c: "ok" }], col: "col-6" },
-          { id: "code", badge: "APP", badgeClass: "app", name: "probe.py", meta: "in-process only", tags: ["trio", "asyncio"], col: "col-6" },
+          {
+            id: "pc1", badge: "PC_1", name: "Dev machine", meta: "EmbeddableNode", tags: [{ t: "in", c: "port" }, { t: "out", c: "port" }, { t: "hello sdk", c: "ok" }], col: "col-6",
+            apps: [{ badge: "APP", badgeClass: "app", name: "probe.py", meta: "same process on PC_1", tags: ["trio", "asyncio", "bridge"] }],
+          },
         ],
-        wires: [["pc1", "code", ""], ["code", "pc1", ""]],
+        wires: [],
       },
       {
         id: "08",
         title: "Tap on the wire",
-        blurb: "Same two-PC splice as demo 01, plus a tap jar on PC_1 that catches bytes while HTTP still returns 200.",
+        blurb: "Same two-PC splice as demo 01. The tap file is written on PC_1 (inline filter); HTTP still returns 200 from PC_2’s local server.",
         boxes: [
-          { id: "pc1", badge: "PC_1", name: "Agent laptop", meta: "filter tap", tags: ["curl", { t: "tap.bin", c: "port" }, { t: "bytes > 0", c: "ok" }], col: "col-4" },
-          { id: "pc2", badge: "PC_2", name: "Provider", meta: "echo-http", tags: [{ t: "HTTP 200", c: "ok" }], col: "col-4" },
-          { id: "tap", badge: "TAP", badgeClass: "app", name: "Capture file", meta: "inline DSP", tags: ["nwctl tap"], col: "col-4" },
+          {
+            id: "pc1", badge: "PC_1", name: "Agent laptop", meta: "filter tap", tags: ["curl", { t: "bytes > 0", c: "ok" }], col: "col-5",
+            apps: [{ badge: "TAP", badgeClass: "app", name: "tap.bin", meta: "on PC_1 · nwctl tap", tags: ["inline DSP"] }],
+          },
+          {
+            id: "pc2", badge: "PC_2", name: "Provider", meta: "echo-http", tags: [{ t: "echo-http", c: "port" }], col: "col-5",
+            apps: [{ badge: "APP", badgeClass: "app", name: "http.server", meta: "on PC_2 · 127.0.0.1", tags: [{ t: "HTTP 200", c: "ok" }] }],
+          },
         ],
-        wires: [["pc1", "pc2", ""], ["pc1", "tap", ""]],
+        wires: [["pc1", "pc2", ""]],
       },
       {
         id: "09",
         title: "Patchbay UI",
-        blurb: "Browser looks at PC_1’s little control panel and sees PC_2 show up in the peer list.",
+        blurb: "Browser on the same host as PC_1 opens the control panel and sees PC_2 in the peer list.",
         boxes: [
-          { id: "br", badge: "UI", badgeClass: "browser", name: "Browser", meta: "HTML + /api/topology", tags: ["poll 1.5s"], col: "col-4" },
-          { id: "pc1", badge: "PC_1", name: "UI host", meta: "--ui-port", tags: ["topology JSON"], col: "col-4" },
-          { id: "pc2", badge: "PC_2", name: "Remote peer", meta: "after dial", tags: [{ t: "listed", c: "ok" }, { t: "echo-http", c: "port" }], col: "col-4" },
+          {
+            id: "pc1", badge: "PC_1", name: "UI host", meta: "--ui-port", tags: ["topology JSON"], col: "col-5",
+            apps: [{ badge: "UI", badgeClass: "browser", name: "Browser", meta: "on PC_1 · localhost UI", tags: ["poll 1.5s"] }],
+          },
+          { id: "pc2", badge: "PC_2", name: "Remote peer", meta: "after dial", tags: [{ t: "listed", c: "ok" }, { t: "echo-http", c: "port" }], col: "col-5" },
         ],
-        wires: [["br", "pc1", ""], ["pc1", "pc2", ""]],
+        wires: [["pc1", "pc2", ""]],
       },
       {
         id: "10",
         title: "ACL gate",
-        blurb: "PC_2 puts a guest list on the port. Wrong peer → door shut. Right peer → HTTP 200 and an audit stamp.",
+        blurb: "ACL lives inside PC_2’s daemon (not a separate machine). Wrong peer → door shut; right peer → HTTP 200 + audit.",
         boxes: [
-          { id: "pc1", badge: "PC_1", name: "Caller", meta: "link attempts", tags: [{ t: "deny → reset", c: "deny" }, { t: "allow → 200", c: "ok" }], col: "col-4" },
-          { id: "pc2", badge: "PC_2", name: "Guarded host", meta: "acl-set · audit", tags: [{ t: "secret", c: "port" }, "sign/verify"], col: "col-4" },
-          { id: "acl", badge: "ACL", badgeClass: "relay", name: "Allow list", meta: "per-port peers", tags: [{ t: "deny_link", c: "deny" }, { t: "accept_link", c: "ok" }], col: "col-4" },
+          { id: "pc1", badge: "PC_1", name: "Caller", meta: "link attempts", tags: [{ t: "deny → reset", c: "deny" }, { t: "allow → 200", c: "ok" }], col: "col-5" },
+          {
+            id: "pc2", badge: "PC_2", name: "Guarded host", meta: "acl-set · audit", tags: [{ t: "secret", c: "port" }, "sign/verify"], col: "col-5",
+            apps: [{ badge: "ACL", badgeClass: "relay", name: "Allow list", meta: "inside PC_2 daemon", tags: [{ t: "deny_link", c: "deny" }, { t: "accept_link", c: "ok" }] }],
+          },
         ],
-        wires: [["pc1", "pc2", ""], ["pc2", "acl", "dim"], ["acl", "pc2", ""]],
+        wires: [["pc1", "pc2", ""]],
+      },
+      {
+        id: "11",
+        title: "Graph patchbay",
+        blurb: "Browser on PC_1 opens the SVG board. Peers land live over WebSocket; drag an OUT tag to local bind — same as nwctl link.",
+        boxes: [
+          {
+            id: "pc1", badge: "PC_1", name: "UI host", meta: "--ui-port", tags: ["SVG wires", "local bind"], col: "col-5",
+            apps: [{ badge: "UI", badgeClass: "browser", name: "Browser", meta: "on PC_1 · /ws/topology", tags: ["patchbay.js", { t: "live", c: "ok" }] }],
+          },
+          { id: "pc2", badge: "PC_2", name: "Remote peer", meta: "expose · dial", tags: [{ t: "echo-http", c: "port" }, { t: "listed", c: "ok" }], col: "col-5" },
+        ],
+        wires: [["pc1", "pc2", ""]],
+      },
+      {
+        id: "12",
+        title: "DNS splice",
+        blurb: "PC_1 queries through its udp: bind. The DNS responder is a local process on PC_2 (127.0.0.1), reached via udp-out — answers 127.0.0.1.",
+        boxes: [
+          { id: "pc1", badge: "PC_1", name: "Resolver client", meta: "udp: local bind on PC_1", tags: ["A query", { t: "RTT logged", c: "ok" }], col: "col-5" },
+          {
+            id: "pc2", badge: "PC_2", name: "Provider", meta: "udp-out dns", tags: [{ t: "dns-out", c: "port" }], col: "col-5",
+            apps: [{ badge: "APP", badgeClass: "app", name: "dns_responder", meta: "runs on PC_2 · 127.0.0.1", tags: [{ t: "A → 127.0.0.1", c: "ok" }] }],
+          },
+        ],
+        wires: [["pc1", "pc2", ""]],
+      },
+      {
+        id: "13",
+        title: "FFmpeg UDP",
+        blurb: "ffmpeg runs on PC_1 into the local udp: bind; packets land on a null UDP sink process on PC_2 — or SKIP if ffmpeg is missing.",
+        boxes: [
+          {
+            id: "pc1", badge: "PC_1", name: "Sender", meta: "udp: bind on PC_1", tags: [{ t: "link → media-out", c: "port" }], col: "col-5",
+            apps: [{ badge: "APP", badgeClass: "app", name: "ffmpeg", meta: "on PC_1 · sine → mpegts/udp", tags: ["AAC", { t: "or SKIP", c: "warn" }] }],
+          },
+          {
+            id: "pc2", badge: "PC_2", name: "Sink host", meta: "udp-out expose", tags: [{ t: "media-out", c: "port" }], col: "col-5",
+            apps: [{ badge: "APP", badgeClass: "app", name: "UDP null sink", meta: "on PC_2 · packet count", tags: [{ t: "bytes > 0", c: "ok" }] }],
+          },
+        ],
+        wires: [["pc1", "pc2", ""]],
       },
     ];
 
@@ -360,6 +448,28 @@
         tags.className = "tags";
         (box.tags || []).forEach((t) => tags.appendChild(tagEl(t)));
         el.appendChild(tags);
+        if (box.apps && box.apps.length) {
+          const wrap = document.createElement("div");
+          wrap.className = "local-apps";
+          const hint = document.createElement("div");
+          hint.className = "hint";
+          hint.textContent = "on this machine";
+          wrap.appendChild(hint);
+          box.apps.forEach((app) => {
+            const a = document.createElement("div");
+            a.className = "app-on";
+            a.innerHTML =
+              '<span class="badge ' + (app.badgeClass || "app") + '">' + app.badge + "</span>" +
+              '<p class="name">' + app.name + "</p>" +
+              '<div class="meta">' + (app.meta || "") + "</div>";
+            const at = document.createElement("div");
+            at.className = "tags";
+            (app.tags || []).forEach((t) => at.appendChild(tagEl(t)));
+            a.appendChild(at);
+            wrap.appendChild(a);
+          });
+          el.appendChild(wrap);
+        }
         stage.appendChild(el);
       });
 

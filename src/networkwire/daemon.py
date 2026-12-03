@@ -9,6 +9,7 @@ from pathlib import Path
 
 import trio
 
+from networkwire.authz import TrustMode
 from networkwire.connect import ConnectMode
 from networkwire.ipc import serve_ipc
 from networkwire.node import NodeConfig, WireNode
@@ -88,6 +89,17 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=None,
         help="Directory for SP3 scene JSON files (default: ~/.config/networkwire/scenes)",
     )
+    p.add_argument(
+        "--trust-mode",
+        default="open",
+        help="open|allowlist|strict (default open = dev mesh)",
+    )
+    p.add_argument(
+        "--trust-store",
+        type=Path,
+        default=None,
+        help="JSON map peer_id→ed25519 pubkey hex (required for strict verify)",
+    )
     p.add_argument("-v", "--verbose", action="store_true")
     return p.parse_args(argv)
 
@@ -120,6 +132,7 @@ async def _async_main(args: argparse.Namespace) -> None:
         reserve = True
         # dial_via starts false; auto timer escalates
 
+    trust = TrustMode.parse(args.trust_mode)
     cfg = NodeConfig(
         listen=args.listen,
         key_dir=args.key_dir,
@@ -133,9 +146,15 @@ async def _async_main(args: argparse.Namespace) -> None:
         reserve_relay=reserve,
         dial_via_relay=dial_via,
         audit_path=args.audit_log,
+        trust_mode=trust,
+        trust_store_path=args.trust_store,
     )
     if args.scenes_dir is not None:
         cfg.scenes_dir = args.scenes_dir
+    if trust is TrustMode.STRICT and args.trust_store is None:
+        logging.getLogger("networkwire.daemon").warning(
+            "trust-mode=strict without --trust-store — all remote topology will be denied"
+        )
     node = WireNode(cfg)
 
     async with trio.open_nursery() as nursery:
@@ -143,10 +162,16 @@ async def _async_main(args: argparse.Namespace) -> None:
 
         await node.ready.wait()
         print(f"peer_id={node.peer_id}", flush=True)
+        try:
+            pub_hex = node._host.get_public_key().to_bytes().hex()  # type: ignore[union-attr]
+            print(f"pubkey={pub_hex}", flush=True)
+        except Exception:  # noqa: BLE001
+            pass
         for addr in node.listen_addrs():
             print(f"listen={addr}", flush=True)
         print(f"ipc={args.ipc}", flush=True)
         print(f"connect_mode={node._resolved.mode.value}", flush=True)
+        print(f"trust_mode={node.trust_mode.value}", flush=True)
 
         if args.ui_port:
             from networkwire.ui.server import serve_ui

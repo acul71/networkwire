@@ -100,6 +100,13 @@ async def handle_request(node: WireNode, req: dict[str, Any]) -> dict[str, Any]:
             result = node.acl_set(
                 str(params["port_id"]), list(params.get("peers") or [])
             )
+        elif method == "grant":
+            ttl = params.get("ttl_secs")
+            result = node.grant(
+                str(params["port_id"]),
+                str(params["peer_id"]),
+                ttl_secs=(float(ttl) if ttl is not None else None),
+            )
         elif method == "audit":
             result = {"entries": node.audit.recent(int(params.get("n") or 50))}
         elif method == "tap":

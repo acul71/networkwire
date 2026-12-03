@@ -34,7 +34,14 @@ from libp2p.relay.circuit_v2.transport import CircuitV2Transport
 from libp2p.tools.anyio_service import background_trio_service
 
 from networkwire.allowlist import Allowlist
-from networkwire.authz import AuditLog, PortACL, sign_descriptor
+from networkwire.authz import (
+    AuditLog,
+    PortACL,
+    TrustMode,
+    TrustStore,
+    sign_descriptor,
+    verify_descriptor,
+)
 from networkwire.connect import AutoConnectTimers, ConnectMode, ResolvedConnect
 from networkwire.drivers import tun as tun_driver
 from networkwire.drivers import udp as udp_driver
@@ -134,6 +141,8 @@ class NodeConfig:
         default_factory=lambda: Path.home() / ".config" / "networkwire" / "scenes"
     )
     sign_topology: bool = True
+    trust_mode: TrustMode = TrustMode.OPEN
+    trust_store_path: Path | None = None
 
 
 class WireNode:
@@ -165,6 +174,27 @@ class WireNode:
         self.audit = AuditLog(config.audit_path)
         self.scenes = SceneStore(config.scenes_dir)
         self._link_filters: dict[str, FilterChain] = {}
+        self.trust_mode = config.trust_mode
+        self.trust_store = TrustStore(config.trust_store_path)
+        self._topology_version = 0
+        self._topology_changed = trio.Event()
+        if self.trust_mode is not TrustMode.OPEN and self.allowlist.open_mode:
+            logger.warning(
+                "trust_mode=%s but allowlist empty — refusing unknown peers "
+                "still requires --allowlist (strict also needs --trust-store)",
+                self.trust_mode.value,
+            )
+
+    def bump_topology(self) -> None:
+        self._topology_version += 1
+        old = self._topology_changed
+        self._topology_changed = trio.Event()
+        old.set()
+
+    async def wait_topology_change(self, last_version: int) -> int:
+        while self._topology_version <= last_version:
+            await self._topology_changed.wait()
+        return self._topology_version
 
     @property
     def peer_id(self) -> str:
@@ -250,6 +280,7 @@ class WireNode:
         try:
             await self._pubsub.publish(TOPOLOGY_TOPIC, encode_descriptor(desc))
             logger.debug("published topology ports=%d", len(desc["ports"]))
+            self.bump_topology()
         except Exception as err:  # noqa: BLE001
             logger.warning("topology publish failed: %s", err)
 
@@ -257,6 +288,28 @@ class WireNode:
         while True:
             await self._publish_topology()
             await trio.sleep(self.config.topology_interval_secs)
+
+    def _accept_topology_peer(self, from_peer: str) -> bool:
+        if self.trust_mode is TrustMode.OPEN:
+            return self.allowlist.allows(from_peer)
+        # allowlist + strict require allowlist membership when list is non-empty;
+        # empty allowlist in these modes still denies nobody via Allowlist.open_mode —
+        # operators must pass --allowlist for real denial.
+        return self.allowlist.allows(from_peer)
+
+    def _verify_topology_desc(self, from_peer: str, desc: dict[str, Any]) -> bool:
+        if self.trust_mode is not TrustMode.STRICT:
+            return True
+        pub = self.trust_store.get(from_peer)
+        if pub is None:
+            self.audit.record("deny_topology", peer=from_peer, reason="no_pinned_key")
+            return False
+        if not verify_descriptor(desc, pub):
+            self.audit.record(
+                "deny_topology", peer=from_peer, reason="bad_or_missing_signature"
+            )
+            return False
+        return True
 
     async def _topology_receive(self, subscription: Any) -> None:
         while True:
@@ -270,7 +323,7 @@ class WireNode:
                 from_peer = str(ID(message.from_id))
                 if from_peer == self.peer_id:
                     continue
-                if not self.allowlist.allows(from_peer):
+                if not self._accept_topology_peer(from_peer):
                     continue
                 desc = decode_descriptor(message.data)
                 if str(desc.get("peer_id")) != from_peer:
@@ -280,9 +333,12 @@ class WireNode:
                         desc.get("peer_id"),
                     )
                     continue
+                if not self._verify_topology_desc(from_peer, desc):
+                    continue
                 self._remote_topology[from_peer] = desc
                 addrs = [str(a) for a in (desc.get("listen_addrs") or [])]
                 self._remember_peer(from_peer, addrs)
+                self.bump_topology()
                 logger.info(
                     "topology from %s name=%s ports=%d",
                     from_peer,
@@ -352,7 +408,13 @@ class WireNode:
             if not self.port_acl.permits(
                 dst_port, remote, self.allowlist.allows(remote)
             ):
-                self.audit.record("deny_link", peer=remote, port=dst_port)
+                reason = "acl"
+                if self.port_acl.grant_expired(dst_port, remote):
+                    reason = "grant_expired"
+                    self.audit.record(
+                        "grant_expired", peer=remote, port=dst_port
+                    )
+                self.audit.record("deny_link", peer=remote, port=dst_port, reason=reason)
                 await send_link_response(stream, False, f"ACL denied port {dst_port}")
                 await stream.close()
                 return
@@ -725,6 +787,8 @@ class WireNode:
             "node_name": self.config.node_name,
             "listen_addrs": self.listen_addrs() if self._host else [],
             "connect_mode": self._resolved.mode.value,
+            "trust_mode": self.trust_mode.value,
+            "topology_version": self._topology_version,
             "dial_via_relay": self._dial_via_relay,
             "relays": list(self.config.relay_addrs),
             "allowlist_open": self.allowlist.open_mode,
@@ -771,7 +835,22 @@ class WireNode:
     def acl_set(self, port_id: str, peers: list[str]) -> dict[str, Any]:
         self.port_acl.set_peers(port_id, set(peers))
         self.audit.record("acl_set", port=port_id, peers=peers)
+        self.bump_topology()
         return {"port_id": port_id, "peers": sorted(peers)}
+
+    def grant(
+        self, port_id: str, peer_id: str, *, ttl_secs: float | None = None
+    ) -> dict[str, Any]:
+        result = self.port_acl.grant(port_id, peer_id, ttl_secs=ttl_secs)
+        self.audit.record(
+            "grant",
+            port=port_id,
+            peer=peer_id,
+            ttl_secs=ttl_secs,
+            exp_unix=result.get("exp_unix"),
+        )
+        self.bump_topology()
+        return result
 
     def scene_save(self, name: str) -> dict[str, Any]:
         scene = Scene(

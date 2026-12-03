@@ -4,13 +4,13 @@ Hands-on scenarios under `demo/<nn>-<name>/`. Each demo has its own `README.md` 
 
 Shared helpers: [`_lib.sh`](_lib.sh).
 
-## Visual sketches (advertising)
+## Visual sketches
 
 Open the interactive board (peer boxes `PC_1` / `PC_2`, port tags, living wires):
 
 **[sketches.html](sketches.html)** — open in a browser (`xdg-open demo/sketches.html`).
 
-README Mermaid blocks stay as optional **protocol timelines**; the HTML page is the simple cast-of-machines view.
+README Mermaid blocks stay as optional **protocol timelines**; the HTML page is the machine-and-port overview.
 
 Each demo README may also open with a Mermaid **Sketch**. Canonical Mermaid sources live in [`_diagrams/`](_diagrams/). **Edit `_diagrams/` first**, then mirror into the demo `README.md` — GitHub cannot import fragments.
 
@@ -29,6 +29,9 @@ flowchart LR
   d07 --> d08["08 filters tap"]
   d08 --> d09["09 UI topology"]
   d09 --> d10["10 authz ACL"]
+  d10 --> d11["11 graph UI"]
+  d11 --> d12["12 DNS UDP"]
+  d12 --> d13["13 FFmpeg UDP"]
 ```
 
 Source: [`_diagrams/overview.md`](_diagrams/overview.md).
@@ -37,7 +40,7 @@ Source: [`_diagrams/overview.md`](_diagrams/overview.md).
 
 | Demo | Fragment | Also in README |
 |---|---|---|
-| Suite path (01→10) | [`_diagrams/overview.md`](_diagrams/overview.md) | above |
+| Suite path (01→13) | [`_diagrams/overview.md`](_diagrams/overview.md) | above |
 | 01 | [`_diagrams/01-two-peer-link.md`](_diagrams/01-two-peer-link.md) | [01-two-peer-link](01-two-peer-link/) |
 | 02 | [`_diagrams/02-discovery-find-ports.md`](_diagrams/02-discovery-find-ports.md) | [02-discovery-find-ports](02-discovery-find-ports/) |
 | 03 | [`_diagrams/03-relay-circuit.md`](_diagrams/03-relay-circuit.md) | [03-relay-circuit](03-relay-circuit/) |
@@ -48,13 +51,16 @@ Source: [`_diagrams/overview.md`](_diagrams/overview.md).
 | 08 | [`_diagrams/08-filters-tap.md`](_diagrams/08-filters-tap.md) | [08-filters-tap](08-filters-tap/) |
 | 09 | [`_diagrams/09-ui-topology.md`](_diagrams/09-ui-topology.md) | [09-ui-topology](09-ui-topology/) |
 | 10 | [`_diagrams/10-authz-acl.md`](_diagrams/10-authz-acl.md) | [10-authz-acl](10-authz-acl/) |
+| 11 | [`_diagrams/11-graph-ui.md`](_diagrams/11-graph-ui.md) | [11-graph-ui](11-graph-ui/) |
+| 12 | [`_diagrams/12-dns-udp.md`](_diagrams/12-dns-udp.md) | [12-dns-udp](12-dns-udp/) |
+| 13 | [`_diagrams/13-rtp-ffmpeg.md`](_diagrams/13-rtp-ffmpeg.md) | [13-rtp-ffmpeg](13-rtp-ffmpeg/) |
 
 ## Layout
 
 ```text
 demo/
   README.md
-  sketches.html          Peer-box advertising board (open in browser)
+  sketches.html          Peer-box sketch board (open in browser)
   _diagrams/             Mermaid sources (mirror into demo READMEs)
   _lib.sh
   01-two-peer-link/          SP1 TCP splice
@@ -67,6 +73,9 @@ demo/
   08-filters-tap/            SP7 tap filter
   09-ui-topology/            SP8 HTTP UI + /api/topology
   10-authz-acl/              SP9 ACL + audit + sign
+  11-graph-ui/               SP8+ WS/SVG patchbay
+  12-dns-udp/                SP4+ DNS through UDP splice
+  13-rtp-ffmpeg/             SP4+ FFmpeg MPEG-TS/UDP (or SKIP)
 ```
 
 ## Conventions
@@ -75,7 +84,7 @@ demo/
 |---|---|
 | Runner | `./demo/<name>/run.sh` from repo root |
 | Logs | `logs/<UTC-timestamp>/` — `RESULT.txt`, daemon logs, JSON snapshots |
-| Exit `0` | Claim proved (`PASS`) or documented `SKIP` (`ALLOW_SKIP=1` for TUN) |
+| Exit `0` | Claim proved (`PASS`) or documented `SKIP` (`ALLOW_SKIP=1` for TUN/FFmpeg) |
 | Python | Repo `.venv` (`uv sync` first) |
 | Hold UI | `KEEP=1` where noted |
 
@@ -93,13 +102,16 @@ demo/
 | [08-filters-tap](08-filters-tap/) | SP7 | tap file non-empty + HTTP 200 |
 | [09-ui-topology](09-ui-topology/) | SP8 | UI HTML + topology API lists peer |
 | [10-authz-acl](10-authz-acl/) | SP9 | ACL deny/allow + audit + sign/verify |
+| [11-graph-ui](11-graph-ui/) | SP8+ | patchbay assets + WS/HTTP topology |
+| [12-dns-udp](12-dns-udp/) | SP4+ | DNS A query through UDP splice |
+| [13-rtp-ffmpeg](13-rtp-ffmpeg/) | SP4+ | FFmpeg MPEG-TS/UDP packets (or `SKIP`) |
 
 ## Run all
 
 ```bash
 uv sync
-for d in demo/0{1..9}-*/ demo/10-*/; do
+for d in demo/0{1..9}-*/ demo/1{0..3}-*/; do
   echo ">>> $d"
-  if [[ "$d" == *06-tun* ]]; then ALLOW_SKIP=1 "$d/run.sh"; else "$d/run.sh"; fi
+  if [[ "$d" == *06-tun* || "$d" == *13-rtp* ]]; then ALLOW_SKIP=1 "$d/run.sh"; else "$d/run.sh"; fi
 done
 ```

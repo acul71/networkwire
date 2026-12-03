@@ -7,7 +7,7 @@
 | Path | B (Appendix-driven, re-scoped) |
 | Primary MVP | **Agent mesh** |
 | Stack pin | `libp2p>=0.8.3` (see [research_notes.md](research_notes.md)) |
-| Last updated | 2026-12-03 (SP0–SP9 implemented) |
+| Last updated | 2026-12-03 (SP0–SP9 + Depth SP4+/8+/9+) |
 
 ## Status legend
 
@@ -25,8 +25,18 @@
 | SP5 | TUN/TAP | **done** (Linux `tun-out`; needs CAP_NET_ADMIN) | SP1, SP9 | [subplans/sp05_tun_tap.md](subplans/sp05_tun_tap.md) |
 | SP6 | Python SDK (`WireNode`) | **done** (`sdk.EmbeddableNode` + asyncio bridge) | SP1 | [subplans/sp06_python_sdk.md](subplans/sp06_python_sdk.md) |
 | SP7 | Inline filters (“DSP”) | **done** (tap/throttle/chaos via `nwctl tap`) | SP1 | [subplans/sp07_inline_filters.md](subplans/sp07_inline_filters.md) |
-| SP8 | Visual patchbay UI | **done** (`--ui-port` HTTP poll UI) | SP2, SP3 | [subplans/sp08_patchbay_ui.md](subplans/sp08_patchbay_ui.md) |
-| SP9 | AuthZ hardening | **done** (port ACL, audit log, signed topology) | SP1 | [subplans/sp09_authz_hardening.md](subplans/sp09_authz_hardening.md) |
+| SP8 | Visual patchbay UI | **done** (`--ui-port` HTTP + WS patchbay) | SP2, SP3 | [subplans/sp08_patchbay_ui.md](subplans/sp08_patchbay_ui.md) |
+| SP9 | AuthZ hardening | **done** (trust modes, grants, signed topology) | SP1 | [subplans/sp09_authz_hardening.md](subplans/sp09_authz_hardening.md) · [trust_model.md](trust_model.md) |
+
+## Depth (Path B exit criteria beyond MVP)
+
+MVP board rows stay **done**; these deepen the three thin exit areas without renumbering SPs.
+
+| ID | Focus | Status | Notes |
+|---|---|---|---|
+| SP9+ | Harder AuthZ | **done** | `--trust-mode open\|allowlist\|strict`, `--trust-store`, `nwctl grant` TTL, topology verify on receive, [trust_model.md](trust_model.md), `tests/test_security.py` |
+| SP8+ | Graph UI | **done** | `/ws/topology` push + SVG drag-link patchbay (`static/patchbay.*`), demo [11-graph-ui](../demo/11-graph-ui/) |
+| SP4+ | Richer media demos | **done** | `smoke-udp` round-trip; demos [12-dns-udp](../demo/12-dns-udp/), [13-rtp-ffmpeg](../demo/13-rtp-ffmpeg/); [udp_semantics.md](udp_semantics.md) |
 
 ## Smokes
 
@@ -35,13 +45,13 @@ uv sync   # keeps pytest via [tool.uv] default-groups = ["dev"]
 ./scripts/smoke-local.sh
 ./scripts/smoke-discovery.sh
 ./scripts/smoke-relay-local.sh
-./scripts/smoke-udp.sh
+./scripts/smoke-udp.sh         # real udp: round-trip
 uv run pytest
 ```
 
 ## Demos
 
-SP-by-SP proof runners with timestamped logs: [demo/README.md](../demo/README.md) (`01`–`10`).
+SP-by-SP proof runners with timestamped logs: [demo/README.md](../demo/README.md) (`01`–`13`).
 
 ```bash
 uv sync
@@ -49,7 +59,7 @@ uv sync
 # … see demo/README.md for the full suite / run-all loop
 ```
 
-UI: `networkwired --ui-port 8787` then open `http://127.0.0.1:8787/`.
+UI: `networkwired --ui-port 8787` then open `http://127.0.0.1:8787/` (WebSocket graph patchbay).
 
 ## Research clones
 

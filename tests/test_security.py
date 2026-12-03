@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import struct
+from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -11,9 +12,16 @@ import pytest
 from libp2p.crypto.ed25519 import create_new_key_pair
 
 from networkwire.allowlist import Allowlist
-from networkwire.authz import PortACL, sign_descriptor, verify_descriptor
+from networkwire.authz import (
+    PortACL,
+    TrustMode,
+    TrustStore,
+    sign_descriptor,
+    verify_descriptor,
+)
 from networkwire.framing import _MAX_FRAME, read_json_frame, write_json_frame
 from networkwire.ipc import _read_line, handle_request
+from networkwire.node import NodeConfig, WireNode
 from networkwire.scenes import Scene, SceneStore
 from networkwire.topology import (
     MAX_TOPOLOGY_BYTES,
@@ -282,3 +290,65 @@ async def test_ui_rejects_negative_content_length() -> None:
 
     with pytest.raises(ValueError, match="Content-Length"):
         await ui_server._read_http_request(FakeHTTP())  # type: ignore[arg-type]
+
+
+# --- SP9+ grants / strict topology ---
+
+
+def test_grant_ttl_expires(monkeypatch) -> None:
+    acl = PortACL()
+    acl.grant("secret", "peer-a", ttl_secs=10)
+    assert acl.permits("secret", "peer-a", True)
+    import networkwire.authz as authz_mod
+
+    real_time = authz_mod.time.time
+    monkeypatch.setattr(authz_mod.time, "time", lambda: real_time() + 20)
+    assert not acl.permits("secret", "peer-a", True)
+    assert acl.grant_expired("secret", "peer-a")
+
+
+def test_strict_topology_rejects_forged(tmp_path: Path) -> None:
+    good = create_new_key_pair()
+    evil = create_new_key_pair()
+    store_path = tmp_path / "trust.json"
+    ts = TrustStore()
+    ts.put("peer-good", good.public_key)
+    ts.save(store_path)
+
+    cfg = NodeConfig(
+        trust_mode=TrustMode.STRICT,
+        trust_store_path=store_path,
+        allowlist={"peer-good", "peer-evil"},
+    )
+    node = WireNode(cfg)
+    desc = {"peer_id": "peer-good", "ports": [], "node_name": "n", "timestamp": 1}
+    signed = sign_descriptor(desc, good.private_key)
+    assert node._verify_topology_desc("peer-good", signed)
+
+    forged = sign_descriptor(desc, evil.private_key)
+    assert not node._verify_topology_desc("peer-good", forged)
+    unsigned = dict(desc)
+    assert not node._verify_topology_desc("peer-good", unsigned)
+    assert not node._verify_topology_desc("peer-unknown", signed)
+
+
+def test_open_mode_skips_signature_requirement() -> None:
+    cfg = NodeConfig(trust_mode=TrustMode.OPEN)
+    node = WireNode(cfg)
+    assert node._verify_topology_desc("anyone", {"peer_id": "anyone", "ports": []})
+
+
+def test_trust_store_roundtrip(tmp_path: Path) -> None:
+    kp = create_new_key_pair()
+    path = tmp_path / "t.json"
+    ts = TrustStore()
+    ts.put("p1", kp.public_key)
+    ts.save(path)
+    loaded = TrustStore(path)
+    assert verify_descriptor(
+        sign_descriptor(
+            {"peer_id": "p1", "ports": [], "node_name": "n", "timestamp": 1},
+            kp.private_key,
+        ),
+        loaded.get("p1"),  # type: ignore[arg-type]
+    )
