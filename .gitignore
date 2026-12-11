@@ -12,11 +12,12 @@ build/
 .mypy_cache/
 .ruff_cache/
 
-# Editor / OS
+# Editor / OS / agent local state
 .DS_Store
 *.swp
 .idea/
 .vscode/
+.claude/
 
 # Private WAN lab secrets (see doc/ops-wan-lab.md, ops/README.md)
 /ops/private.env

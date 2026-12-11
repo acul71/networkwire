@@ -2,6 +2,7 @@
 
 PipeWire-inspired peer-to-peer **service patchbay** on [py-libp2p](https://github.com/libp2p/py-libp2p).
 
+**Why:** [doc/WHY.md](doc/WHY.md) · **License:** [MIT](LICENSE)  
 **Build order / status:** [doc/TRACKING.md](doc/TRACKING.md)  
 **Agent Mesh MVP design:** [doc/mvp_agent_mesh.md](doc/mvp_agent_mesh.md)  
 **Demos (with proof logs):** [demo/README.md](demo/README.md)
